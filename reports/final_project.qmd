@@ -1,5 +1,6 @@
 ---
 title: "Do Mainstream Young Singles/Couples Pay More per Pack of Chips?"
+subtitle: "A Permutation Test and Bootstrap Analysis of Retail Loyalty-Card Data"
 author: "Samuel Anoff Addo"
 format:
   html:
@@ -16,6 +17,7 @@ jupyter: python3
 import numpy as np
 import pandas as pd
 import matplotlib.pyplot as plt
+import matplotlib.dates as mdates
 import seaborn as sns
 
 from src.features import card_level_summary
@@ -252,3 +254,524 @@ checks supported the implementation. The functions were first run on artificial
 data with a known gap, then repeated under several different seeds to confirm
 that the results do not depend on the seed, and finally compared with the
 corresponding SciPy routines. Their outcomes are reported with the results.
+
+
+# Results
+
+```{python}
+#| label: results-setup
+#| include: false
+import matplotlib.dates as mdates
+from scipy import stats as sp_stats
+from src.features import card_level_summary
+
+cards = card_level_summary(df_cust)
+assert cards["LYLTY_CARD_NBR"].is_unique      # one row per card
+
+in_focus = (
+    (cards["LIFESTAGE"] == "YOUNG SINGLES/COUPLES")
+    & (cards["PREMIUM_CUSTOMER"] == "Mainstream")
+)
+group_a = cards.loc[in_focus, "price_per_pack"].to_numpy()
+group_b = cards.loc[~in_focus, "price_per_pack"].to_numpy()
+observed_gap = group_a.mean() - group_b.mean()
+pct_gap = 100 * observed_gap / group_b.mean()
+
+# The report stops with an error if the groups do not add up
+assert len(group_a) > 0
+assert len(group_a) + len(group_b) == len(cards) == n_cards
+```
+
+## Exploring the Data
+
+```{python}
+#| label: explore-numbers
+#| include: false
+price = df_cust["price_per_pack"]
+pack_counts = df_cust["pack_g"].value_counts()
+top_sizes = pack_counts.head(3)
+```
+
+Across all `{python} f"{len(df_cust):,}"` transaction records, the price per
+pack ranges from `{python} f"${price.min():.2f}"` to
+`{python} f"${price.max():.2f}"`, with a mean of
+`{python} f"${price.mean():.2f}"` and a median of
+`{python} f"${price.median():.2f}"`.
+
+Pack size matters for interpretation. The most common pack size is
+`{python} f"{top_sizes.index[0]:.0f}"`g, which appears in
+`{python} f"{top_sizes.iloc[0]:,}"` transaction records, followed by
+`{python} f"{top_sizes.index[1]:.0f}"`g (`{python} f"{top_sizes.iloc[1]:,}"`)
+and `{python} f"{top_sizes.index[2]:.0f}"`g
+(`{python} f"{top_sizes.iloc[2]:,}"`). Pack sizes range from
+`{python} f"{df_cust['pack_g'].min():.0f}"`g to
+`{python} f"{df_cust['pack_g'].max():.0f}"`g. Larger packs cost more, so a
+customer segment could show a higher average price per pack simply by buying
+bigger packs, not by paying more for the same product. For this reason, the
+results below are described as an association and not as proof that the segment
+pays more for the same chips.
+
+@fig-segments shows total sales for every combination of life stage and tier.
+
+```{python}
+#| label: fig-segments
+#| fig-cap: "Total chip sales by life stage and customer tier"
+lifestage_order = [
+    "YOUNG SINGLES/COUPLES", "MIDAGE SINGLES/COUPLES", "OLDER SINGLES/COUPLES",
+    "NEW FAMILIES", "YOUNG FAMILIES", "OLDER FAMILIES", "RETIREES",
+]
+tier_order = ["Budget", "Mainstream", "Premium"]
+tier_colors = ["#9ecae1", "#3182bd", "#08306b"]
+
+sales = (
+    df_cust.groupby(["LIFESTAGE", "PREMIUM_CUSTOMER"], as_index=False)["TOT_SALES"]
+    .sum()
+)
+sales["sales_thousands"] = sales["TOT_SALES"] / 1000
+
+# The report stops with an error if a life stage is missing from the order list
+assert set(lifestage_order) == set(sales["LIFESTAGE"])
+
+sns.set_theme(style="whitegrid")
+fig, ax = plt.subplots(figsize=(10, 5.5))
+sns.barplot(
+    data=sales, x="LIFESTAGE", y="sales_thousands",
+    hue="PREMIUM_CUSTOMER", order=lifestage_order, hue_order=tier_order,
+    palette=tier_colors, errorbar=None, ax=ax,
+)
+ax.set_xticks(range(len(lifestage_order)))
+ax.set_xticklabels([s.title().replace("/", "/\n") for s in lifestage_order], fontsize=8.5)
+ax.set_xlabel("")
+ax.set_ylabel("Total sales ($ thousands)")
+ax.set_title("Chip sales by life stage and customer tier", loc="left")
+ax.legend(title="Tier", frameon=False)
+sns.despine(ax=ax)
+fig.tight_layout()
+fig.savefig("figures/01_sales_by_segment.png", dpi=200, bbox_inches="tight")
+plt.show()
+```
+
+Young Singles/Couples (Mainstream), Older Families (Budget) and Retirees
+(Mainstream) generate the most sales. Total sales depend on how many customers
+a segment has as well as how much each spends, so @fig-segments shows where
+revenue comes from, not which segment pays more per pack.
+
+Monthly totals over the observation period are shown in @fig-monthly, which
+also marks the one day with no transactions.
+
+```{python}
+#| label: fig-monthly
+#| fig-cap: "Monthly total chip sales, July 2018 to June 2019"
+monthly = df_cust.set_index("DATE")["TOT_SALES"].resample("MS").sum() / 1000
+
+sns.set_theme(style="whitegrid")
+fig, ax = plt.subplots(figsize=(10, 4.5))
+sns.lineplot(x=monthly.index, y=monthly.values, marker="o", color="#3182bd", ax=ax)
+ax.set_ylim(0)
+ax.xaxis.set_major_locator(mdates.MonthLocator())
+ax.xaxis.set_major_formatter(mdates.DateFormatter("%b %Y"))
+plt.setp(ax.get_xticklabels(), rotation=45, ha="right")
+ax.set_xlabel("Month")
+ax.set_ylabel("Total sales ($ thousands)")
+ax.set_title("Monthly chip sales, July 2018 to June 2019", loc="left")
+ax.text(0.01, 0.05, "No transactions recorded on 25 December 2018",
+        transform=ax.transAxes, fontsize=9, color="gray")
+sns.despine(ax=ax)
+fig.tight_layout()
+fig.savefig("figures/02_monthly_sales.png", dpi=200, bbox_inches="tight")
+plt.show()
+```
+
+## The Two Groups
+
+After aggregation, the data contain one price per pack for each of the
+`{python} f"{len(cards):,}"` loyalty cards. Of these,
+`{python} f"{len(group_a):,}"` cards belong to Mainstream Young
+Singles/Couples and `{python} f"{len(group_b):,}"` belong to all other
+customers. @tbl-groups summarises the two groups.
+
+```{python}
+#| label: tbl-groups
+#| tbl-cap: "Price per pack (dollars) by loyalty card: focus group and all other customers"
+summary = (
+    cards.assign(
+        Group=np.where(in_focus, "Mainstream Young Singles/Couples", "All other customers")
+    )
+    .groupby("Group")["price_per_pack"]
+    .agg(Cards="count", Mean="mean", SD="std", Median="median")
+    .round(3)
+)
+summary
+```
+
+The focus group pays an average of `{python} f"${group_a.mean():.3f}"` per pack,
+compared with `{python} f"${group_b.mean():.3f}"` for all other customers. The
+observed gap is `{python} f"${observed_gap:.3f}"` per pack, or about
+`{python} f"{pct_gap:.1f}"`% above the average of the other customers. Whether a
+gap of this size could arise by chance alone is examined next.
+
+## Permutation Test Results
+
+```{python}
+#| label: test-results
+#| include: false
+observed, p_value, null = permutation_test(
+    group_a, group_b, n_perm=N_PERM, rng=np.random.default_rng(SEED)
+)
+boot_diffs = bootstrap_two_sample(
+    group_a, group_b, n_boot=N_BOOT, rng=np.random.default_rng(SEED)
+)
+ci_low, ci_high = percentile_interval(boot_diffs)
+
+n_extreme = int((np.abs(null) >= abs(observed)).sum())
+null_sd = null.std()
+null_max = np.abs(null).max()
+
+# The report stops with an error if these results are inconsistent
+assert np.isclose(observed, observed_gap)
+assert np.isclose(p_value, (1 + n_extreme) / (N_PERM + 1))
+assert ci_low < observed < ci_high
+```
+
+Across the `{python} f"{N_PERM:,}"` shuffles, the gaps produced by chance alone
+had a standard deviation of `{python} f"${null_sd:.4f}"`, and the largest
+shuffled gap in either direction was `{python} f"${null_max:.4f}"`
+(@fig-permutation). The observed gap of `{python} f"${observed:.3f}"` lies far
+outside this range. Of the shuffles, `{python} n_extreme` produced a gap at
+least as large as the observed one, which gives a two-sided p-value of
+`{python} f"{p_value:.4f}"`.
+
+```{python}
+#| label: fig-permutation
+#| fig-cap: "Gaps produced by shuffling segment labels (bars) compared with the observed gap (red line)"
+sns.set_theme(style="whitegrid")
+fig, ax = plt.subplots(figsize=(8, 4.5))
+sns.histplot(null, bins=60, color="#3182bd", linewidth=0, ax=ax)
+ax.grid(axis="x", visible=False)
+ax.axvline(observed, color="#d7301f", linewidth=2)
+ax.text(observed, ax.get_ylim()[1] * 0.85, f"Observed gap: ${observed:.3f} ",
+        color="#d7301f", ha="right")
+ax.set_xlabel("Difference in mean price per pack ($) when segment labels are shuffled")
+ax.set_ylabel("Number of shuffles")
+ax.set_title("What chance alone produces vs. the observed gap", loc="left")
+sns.despine(ax=ax)
+fig.tight_layout()
+fig.savefig("figures/04_permutation.png", dpi=200, bbox_inches="tight")
+plt.show()
+```
+
+## Bootstrap Results
+
+```{python}
+#| label: bootstrap-summary
+#| include: false
+boot_se = boot_diffs.std(ddof=1)
+boot_mean = boot_diffs.mean()
+
+# The resampled gaps should be centred near the observed gap
+assert abs(boot_mean - observed) < boot_se
+```
+
+The permutation test asks whether chance alone could produce the gap. The
+bootstrap asks a different question: how precisely is the gap estimated?
+Resampling each group with replacement mimics drawing new samples of cards from
+the same population. The `{python} f"{N_BOOT:,}"` resampled gaps (@fig-bootstrap)
+are centred near the observed gap, at `{python} f"${boot_mean:.3f}"`, rather
+than at zero as in the permutation test. Their standard deviation, the
+bootstrap standard error, is `{python} f"${boot_se:.4f}"`.
+
+The 95% percentile interval for the gap runs from
+`{python} f"${ci_low:.3f}"` to `{python} f"${ci_high:.3f}"`. The interval lies
+entirely above zero, so the data are consistent with a gap of roughly
+`{python} f"{100 * ci_low / group_b.mean():.1f}"`% to
+`{python} f"{100 * ci_high / group_b.mean():.1f}"`% above the average price paid
+by other customers.
+
+```{python}
+#| label: fig-bootstrap
+#| fig-cap: "Bootstrap distribution of the gap in mean price per pack, with the 95% percentile interval (dashed lines)"
+fig, ax = plt.subplots(figsize=(8, 4.5))
+sns.histplot(boot_diffs, bins=60, color="#3182bd", linewidth=0, ax=ax)
+ax.axvline(observed, color="black", linewidth=1.5, label="Observed gap")
+ax.axvline(ci_low, color="#d7301f", linestyle="--", linewidth=1.5, label="95% interval")
+ax.axvline(ci_high, color="#d7301f", linestyle="--", linewidth=1.5)
+ax.grid(axis="x", visible=False)
+ax.set_xlabel("Difference in mean price per pack ($) across bootstrap resamples")
+ax.set_ylabel("Number of resamples")
+ax.set_title("How precisely the gap is estimated", loc="left")
+ax.legend(frameon=False)
+sns.despine(ax=ax)
+fig.tight_layout()
+fig.savefig("figures/05_bootstrap.png", dpi=200, bbox_inches="tight")
+plt.show()
+```
+
+## Checks on the Methods
+
+Three checks were made to confirm that the methods behave as intended.
+
+**Simulated data with a known gap.** Two artificial groups of 1,000 values were
+generated with a true difference of -0.5. The functions recovered it.
+
+```{python}
+#| label: check-simulated
+#| include: false
+rng_sim = np.random.default_rng(SEED)
+fake_a = rng_sim.normal(0, 1, 1000)
+fake_b = rng_sim.normal(0.5, 1, 1000)
+
+sim_obs, sim_p, _ = permutation_test(
+    fake_a, fake_b, n_perm=2000, rng=np.random.default_rng(SEED)
+)
+sim_boot = bootstrap_two_sample(
+    fake_a, fake_b, n_boot=2000, rng=np.random.default_rng(SEED)
+)
+sim_lo, sim_hi = percentile_interval(sim_boot)
+
+assert abs(sim_obs - (-0.5)) < 0.1
+assert sim_lo < -0.5 < sim_hi
+```
+
+The estimated gap was `{python} f"{sim_obs:.3f}"`, the p-value was
+`{python} f"{sim_p:.4f}"`, and the 95% bootstrap interval ran from
+`{python} f"{sim_lo:.3f}"` to `{python} f"{sim_hi:.3f}"`, which contains the
+true value.
+
+**Different random seeds.** The permutation test and the bootstrap were repeated
+under five different seeds, with 2,000 shuffles and resamples each
+(@tbl-seeds).
+
+```{python}
+#| label: tbl-seeds
+#| tbl-cap: "Results under five different random seeds"
+rows = []
+for seed in [1, 2, 3, 4, 5]:
+    _, p, null_s = permutation_test(
+        group_a, group_b, n_perm=2000, rng=np.random.default_rng(seed)
+    )
+    boot_s = bootstrap_two_sample(
+        group_a, group_b, n_boot=2000, rng=np.random.default_rng(seed)
+    )
+    lo, hi = percentile_interval(boot_s)
+    rows.append({
+        "Seed": seed,
+        "p-value": round(p, 5),
+        "SD of shuffled gaps": round(null_s.std(), 4),
+        "Interval lower": round(lo, 3),
+        "Interval upper": round(hi, 3),
+    })
+seed_table = pd.DataFrame(rows).set_index("Seed")
+seed_table
+```
+
+The p-value ranged from `{python} f"{seed_table['p-value'].min():.4f}"` to
+`{python} f"{seed_table['p-value'].max():.4f}"`, and the interval limits varied
+by no more than
+`{python} f"${max(seed_table['Interval lower'].max() - seed_table['Interval lower'].min(), seed_table['Interval upper'].max() - seed_table['Interval upper'].min()):.3f}"`.
+The conclusion does not depend on the random numbers used.
+
+**Comparison with SciPy.** The bootstrap interval was compared with the one from
+`scipy.stats.bootstrap`. The permutation test was compared with
+`scipy.stats.permutation_test` on a small random subsample of 20 cards per group,
+because the p-value on the full data is at the smallest value the procedure can
+report and would not distinguish the two implementations (@tbl-scipy).
+
+```{python}
+#| label: tbl-scipy
+#| tbl-cap: "Own functions compared with SciPy"
+def mean_diff(x, y, axis=-1):
+    return np.mean(x, axis=axis) - np.mean(y, axis=axis)
+
+sp_boot = sp_stats.bootstrap(
+    (group_a, group_b), mean_diff, vectorized=True, n_resamples=2000, batch=100,
+    method="percentile", confidence_level=0.95,
+    random_state=np.random.default_rng(SEED),
+)
+
+rng_sub = np.random.default_rng(SEED)
+sub_a = rng_sub.choice(group_a, size=20, replace=False)
+sub_b = rng_sub.choice(group_b, size=20, replace=False)
+
+own_obs, own_p, own_null = permutation_test(
+    sub_a, sub_b, n_perm=N_PERM, rng=np.random.default_rng(SEED)
+)
+sp_perm = sp_stats.permutation_test(
+    (sub_a, sub_b), mean_diff, permutation_type="independent",
+    alternative="two-sided", n_resamples=N_PERM, vectorized=True,
+    random_state=np.random.default_rng(SEED),
+)
+
+scipy_table = pd.DataFrame(
+    {
+        "Own functions": [
+            ci_low, ci_high, own_obs, own_p, own_null.std(),
+        ],
+        "SciPy": [
+            sp_boot.confidence_interval.low, sp_boot.confidence_interval.high,
+            sp_perm.statistic, sp_perm.pvalue, sp_perm.null_distribution.std(),
+        ],
+    },
+    index=[
+        "Bootstrap interval, lower (all cards)",
+        "Bootstrap interval, upper (all cards)",
+        "Observed gap (20 cards per group)",
+        "Permutation p-value (20 cards per group)",
+        "SD of shuffled gaps (20 cards per group)",
+    ],
+).round(4)
+
+# The report stops with an error if the two implementations disagree materially
+assert abs(ci_low - sp_boot.confidence_interval.low) < 0.005
+assert abs(ci_high - sp_boot.confidence_interval.high) < 0.005
+assert np.isclose(own_obs, sp_perm.statistic)
+scipy_table
+```
+
+The bootstrap interval for the gap is
+(`{python} f"{ci_low:.3f}"`, `{python} f"{ci_high:.3f}"`) with the own function and
+(`{python} f"{sp_boot.confidence_interval.low:.3f}"`,
+`{python} f"{sp_boot.confidence_interval.high:.3f}"`) with SciPy. On the
+20-versus-20 subsample, the two permutation tests give the same observed gap
+(`{python} f"{own_obs:.3f}"`) and the same spread of shuffled gaps (SD
+`{python} f"{own_null.std():.4f}"`). Their p-values
+(`{python} f"{own_p:.3f}"` and `{python} f"{sp_perm.pvalue:.3f}"`) differ
+slightly because each uses its own random shuffles, which is expected for
+Monte Carlo p-values. In the main analysis the p-value is far from any
+threshold, so this does not affect the conclusion. The own functions therefore
+agree with the established implementation.
+
+## Comparison Across All Segments
+
+The focus group has been compared with everyone else. @fig-segment-ci places it
+among all `{python} len(cards.groupby(["LIFESTAGE", "PREMIUM_CUSTOMER"]))`
+segments, showing each segment's mean price per pack per card with a 95%
+bootstrap interval.
+
+```{python}
+#| label: fig-segment-ci
+#| fig-cap: "Mean price per pack by customer segment, with 95% bootstrap intervals"
+seg_ci = segment_mean_intervals(cards, n_boot=2000, rng=np.random.default_rng(SEED))
+seg_ci = seg_ci.sort_values("mean", ascending=False).reset_index(drop=True)
+seg_ci["is_focus"] = (
+    (seg_ci["LIFESTAGE"] == "YOUNG SINGLES/COUPLES")
+    & (seg_ci["PREMIUM_CUSTOMER"] == "Mainstream")
+)
+seg_ci["label"] = seg_ci["LIFESTAGE"].str.title() + ", " + seg_ci["PREMIUM_CUSTOMER"]
+
+# The report stops with an error if the focus segment is not the highest
+assert seg_ci.loc[0, "is_focus"]
+
+plot_df = seg_ci.iloc[::-1].reset_index(drop=True)   # highest segment at the top
+sns.set_theme(style="whitegrid")
+fig, ax = plt.subplots(figsize=(9, 7.5))
+for i, row in plot_df.iterrows():
+    color = "#d7301f" if row["is_focus"] else "#3182bd"
+    ax.errorbar(
+        row["mean"], i,
+        xerr=[[row["mean"] - row["lower"]], [row["upper"] - row["mean"]]],
+        fmt="o", color=color, ecolor=color, capsize=3, markersize=6,
+    )
+overall = cards["price_per_pack"].mean()
+ax.axvline(overall, color="gray", linestyle="--", linewidth=1)
+ax.set_ylim(-1.3, len(plot_df) - 0.4)
+ax.text(overall, -0.9, f" All cards: ${overall:.2f}", color="gray", fontsize=9, va="center")
+ax.set_yticks(range(len(plot_df)))
+ax.set_yticklabels(plot_df["label"], fontsize=9)
+for tick, is_focus in zip(ax.get_yticklabels(), plot_df["is_focus"]):
+    if is_focus:
+        tick.set_color("#d7301f")
+        tick.set_fontweight("bold")
+ax.set_xlabel("Mean price per pack per loyalty card ($)")
+ax.set_ylabel("")
+ax.set_title("Mainstream Young Singles/Couples pay the most per pack", loc="left")
+ax.grid(axis="y", visible=False)
+sns.despine(ax=ax)
+fig.tight_layout(rect=[0, 0.04, 1, 1])
+fig.text(
+    0.01, 0.01,
+    "Points show mean price per pack across loyalty cards; bars are 95% bootstrap intervals "
+    "(2,000 resamples).\nSource: Quantium retail data, July 2018 to June 2019.",
+    fontsize=8, color="gray", va="bottom",
+)
+fig.savefig("figures/06_price_by_segment_CI.png", dpi=200, bbox_inches="tight")
+plt.show()
+```
+
+```{python}
+#| label: segment-ci-numbers
+#| include: false
+top, second = seg_ci.loc[0], seg_ci.loc[1]
+separated = top["lower"] > second["upper"]
+```
+
+Mainstream Young Singles/Couples has the highest mean price per pack of all
+segments, at `{python} f"${top['mean']:.3f}"`. The next highest is
+`{python} second['label']`, at `{python} f"${second['mean']:.3f}"`. The two
+intervals `{python} "do not overlap" if separated else "overlap"`
+(@fig-segment-ci).
+
+
+# Discussion
+
+The comparison supports a clear answer to the question. Mainstream Young
+Singles/Couples pay more per pack than all other customers: the gap is
+`{python} f"${observed:.3f}"` per pack, about `{python} f"{pct_gap:.1f}"`% above
+the other customers. Chance alone does not explain it. None of the shuffled
+gaps came close to the observed one, and the bootstrap interval, from
+`{python} f"${ci_low:.3f}"` to `{python} f"${ci_high:.3f}"`, lies well above
+zero. The segment also has the highest mean price per pack among all
+`{python} len(seg_ci)` segments, and its interval
+`{python} "does not overlap" if separated else "overlaps"` that of the next
+highest segment (@fig-segment-ci).
+
+The size of the gap deserves as much attention as its significance. With
+`{python} f"{len(group_a):,}"` and `{python} f"{len(group_b):,}"` cards in the
+two groups, even a small difference would be detected, so a very small p-value
+is expected and does not by itself make the gap important. A gap of about
+`{python} f"{100 * ci_low / group_b.mean():.0f}"` to
+`{python} f"{100 * ci_high / group_b.mean():.0f}"` percent is real but modest.
+Together with the segment's large share of sales (@fig-segments), it is
+nevertheless of practical interest: this is a large group of customers that
+tends to choose higher-priced packs.
+
+The analysis shows that the difference exists, not why it exists. A higher price
+per pack can come from buying larger packs, from choosing more expensive
+brands, or from paying more for the same product. These explanations have
+different implications for pricing and promotion, and the present data do not
+separate them. A natural next step would be to compare prices within the same
+pack size and brand.
+
+# Limitations
+
+- **Association, not cause.** The results describe how customers in a segment
+  behave. They do not show that belonging to the segment causes higher prices.
+- **Pack size and brand are not controlled.** Price per pack mixes small and
+  large packs and cheaper and dearer brands. The gap may reflect what the
+  segment buys rather than what it pays for the same product.
+- **Modest effect.** The gap is about `{python} f"{pct_gap:.0f}"`% of the price paid by other
+  customers. Statistical clarity should not be read as a large business effect.
+- **Segment definitions.** The life stage and tier labels come from the
+  retailer, and the data give no documentation of how customers are assigned.
+  The tier label in particular is a retailer classification and not a measured
+  quantity.
+- **Cleaning choices.** The removal of salsa and of purchases above 10 packs in
+  one record are judgement calls. Cleaning also removed
+  `{python} f"{n_cards_raw - n_cards:,}"` loyalty cards that bought only those
+  products, so the results apply to cards that bought chips. Brand names were
+  parsed from the first word of the product name, so some brand groups are
+  product lines.
+- **Scope of the data.** The data cover one year, one product category and
+  purchases made with a loyalty card. Purchases without a card, other
+  categories and other years are not represented.
+- **Dependence beyond the card.** Using one value per card removes the
+  dependence between records of the same card. Cards that shop at the same store
+  may still resemble one another, which the methods do not model.
+- **Many segments, one figure.** The 95% intervals in @fig-segment-ci were
+  computed separately for each of the `{python} len(seg_ci)` segments and are
+  not adjusted for making many comparisons. The main test concerns one
+  segment, the one named in the research question.
+- **Monte Carlo error.** The p-values and intervals come from random shuffling
+  and resampling. They are stable across seeds (@tbl-seeds), and the smallest
+  p-value the procedure can report is
+  `{python} f"{1 / (N_PERM + 1):.4f}"`, so the result is best read as
+  "p at most 0.0001", not as exactly zero.
