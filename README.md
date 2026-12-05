@@ -1,7 +1,8 @@
-# STA556-FINAL-PROJECT
-A GitHub Repo For Samuel Anoff Addo : STA556 FINAL PROJECT
+# Do Mainstream Customers in the Young Singles and Couples Life Stage Pay More per Pack of Chips?
 
-# Do Mainstream Young Singles And Couples Pay More Per Pack of Chips?
+*A Permutation Test and Bootstrap Analysis of Retail Loyalty-Card Data*
+
+A GitHub repository for Samuel Anoff Addo, STA 556 final project.
 
 ## Question
 
@@ -24,36 +25,37 @@ larger than chance?
 
 ```
 STA556-FINAL-PROJECT/
-├── README.md                          # project description and how to run
-├── requirements.txt                   # Python packages needed to run everything
-├── _quarto.yml                        # Quarto settings (run from the repository root)
+├── README.md                              # project description and how to run
+├── requirements.txt                       # Python packages needed to run everything
+├── _quarto.yml                            # Quarto settings (code runs from the project root)
+├── .gitignore                             # files Git should not track
 │
 ├── data/
-│   ├── raw/                           # original data, never modified
+│   ├── raw/                               # original data, never modified
 │   │   ├── Q_Transaction_Data.csv
-│   │   ├── Q_Purchase_Behaviour.csv
-│   │   
-│   └── processed/                     # produced by code from the raw data
-│       ├── processed_data.csv         # cleaned and joined data with derived features
-│       └── cleaning_log.csv           # records removed at each cleaning step
+│   │   └── Q_Purchase_Behaviour.csv
+│   └── processed/                         # produced by code from the raw data
+│       ├── processed_data.csv             # cleaned and joined data with derived features
+│       └── cleaning_log.csv               # records removed at each cleaning step
 │
-├── src/                               # reusable functions
-│   ├── describe.py                    # describe the structure of the raw files
-│   ├── cleaning.py                    # standardise names, remove non-chip products and outliers
-│   ├── features.py                    # pack size, brand, price per pack, card-level summary
-│   └── stats.py                       # permutation test, bootstrap, segment intervals
+├── src/                                   # reusable functions
+│   ├── __init__.py                        # makes src importable from the report
+│   ├── describe.py                        # variable tables: type and meaning of each column
+│   ├── cleaning.py                        # standardise names, remove non-chip products and outliers
+│   ├── features.py                        # pack size, brand, price per pack, card-level summary
+│   └── stats.py                           # permutation test, bootstrap, segment intervals
 │
-├── notebooks/                         # the working analysis
-│   ├── 01_Cleaning_Joining.ipynb      # cleaning, joining, features
-│   ├── 02_Descrpitive_Exploration.ipynb    # descriptive summaries and exploratory plots
-│   └── 03_Statistical_Analysis.ipynb  # permutation test, bootstrap, validation
+├── notebooks/                             # the working analysis
+│   ├── 01_Cleaning_Join.ipynb             # data description, cleaning, joining, features
+│   ├── 02_Descriptive_Exploration.ipynb   # descriptive summaries and exploratory plots
+│   └── 03_Statistical_Analysis.ipynb      # permutation test, bootstrap, validation
 │
 ├── reports/
-│   └── final_project.qmd              # the write-up: text, tables and figures from code
-|   └──final_project.html
-|   └──final_project.pdf
+│   ├── final_project.qmd                  # the write-up: text, tables and figures from code
+│   ├── final_project.html                 # rendered report
+│   └── final_project.pdf                  # PDF version of the report
 │
-└── figures/                           # figures saved by the notebooks and the report
+└── figures/                               # figures saved by the notebooks and the report
 ```
 
 ## How to Run
@@ -93,22 +95,28 @@ same numbers. The report stops with an error if one of its built-in checks fails
 
 5. Optional: rebuild the processed data and rerun the notebooks
 
-The processed files in `data/processed/` are included, so step 3 works as it is.
+The processed files in `data/processed/` are included, so step 4 works as it is.
 To rebuild them from the raw data, run the notebooks in `notebooks/` in order,
-each from top to bottom (Restart and Run All):
+each from top to bottom (Restart Kernel and Run All):
 
-1. `01_Analysis.ipynb` reads `data/raw/`, cleans and joins the data, and writes `data/processed/`.
-2. `02_Analysis.ipynb` makes the descriptive summaries and exploratory figures.
+1. `01_Cleaning_Join.ipynb` reads `data/raw/`, cleans and joins the data, and writes `data/processed/`.
+2. `02_Descriptive_Exploration.ipynb` makes the descriptive summaries and exploratory figures.
 3. `03_Statistical_Analysis.ipynb` runs the permutation test, the bootstrap and the validation checks.
 
 The raw data in `data/raw/` is never modified.
+
+6. Optional: render the PDF version
+
+The PDF needs a LaTeX installation. Quarto can install a small one (TinyTeX), which is needed once:
+
+This writes `reports/final_project.pdf`. The HTML version from step 4 contains the same text, tables and figures.
 
 
 ## Method
 
 1. **Outcome:** Price per pack, which is total sales divided by packs bought, calculated once per loyalty card (71,287 cards), so that customers with many purchases are not counted many times
 
-2. **Groups:** The focus group is the Young Singles and Couples life stage in the Mainstream tier (7,917 cards) The comparison group is all other cards, meaning every other combination of life stage and tier (63,370 cards)
+2. **Groups:** The focus group is the Young Singles and Couples life stage in the Mainstream tier (7,917 cards). The comparison group is all other cards, meaning every other combination of life stage and tier (63,370 cards)
 
 3. **Statistic:** The difference in mean price per pack, focus group minus comparison group
 
@@ -121,8 +129,8 @@ The raw data in `data/raw/` is never modified.
 
 ## Main Findings
 
-Mainstream Young Singles and Couples pay about **$0.28 more per pack** than all other
-customers (about 7% higher). No shuffled gap reached the observed one
+Mainstream Young Singles and Couples pay about **$0.284 more per pack** 
+than all other customers (about 7.4% higher). No shuffled gap reached the observed one
 (permutation p = 0.0001, the smallest value the procedure can report), and the
 95% bootstrap interval for the gap is **$0.266 to $0.301**. This is an
 association only: pack size and brand are not controlled, so the data do not
