@@ -44,12 +44,14 @@ STA556-FINAL-PROJECT/
 │   └── stats.py                       # permutation test, bootstrap, segment intervals
 │
 ├── notebooks/                         # the working analysis
-│   ├── 01_Analysis.ipynb              # cleaning, joining, features
-│   ├── 02_Analysis.ipynb              # descriptive summaries and exploratory plots
+│   ├── 01_Cleaning_Joining.ipynb      # cleaning, joining, features
+│   ├── 02_Descrpitive_Exploration.ipynb    # descriptive summaries and exploratory plots
 │   └── 03_Statistical_Analysis.ipynb  # permutation test, bootstrap, validation
 │
 ├── reports/
 │   └── final_project.qmd              # the write-up: text, tables and figures from code
+|   └──final_project.html
+|   └──final_project.pdf
 │
 └── figures/                           # figures saved by the notebooks and the report
 ```
@@ -119,7 +121,7 @@ The raw data in `data/raw/` is never modified.
 
 ## Main Findings
 
-Mainstream Young Singles/Couples pay about **$0.28 more per pack** than all other
+Mainstream Young Singles and Couples pay about **$0.28 more per pack** than all other
 customers (about 7% higher). No shuffled gap reached the observed one
 (permutation p = 0.0001, the smallest value the procedure can report), and the
 95% bootstrap interval for the gap is **$0.266 to $0.301**. This is an

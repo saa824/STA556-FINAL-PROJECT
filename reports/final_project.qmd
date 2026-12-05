@@ -1,5 +1,5 @@
 ---
-title: "Do Mainstream Young Singles/Couples Pay More Per Pack of Chips?"
+title: "Do Mainstream Customers in the Young Singles and Couples Life Stage Pay More per Pack of Chips?"
 subtitle: "A Permutation Test and Bootstrap Analysis of Retail Loyalty-Card Data"
 author: "Samuel Anoff Addo"
 format:
@@ -1200,7 +1200,7 @@ per pack can come from buying larger packs, from choosing more expensive brands,
 or from paying more for the same product. These explanations have different
 implications for pricing and promotion, and the present data do not separate them.
 
-# Recommendations
+# Recommendations To Retail Chain
 
 The findings suggest the following for the retail chain. They rest on the
 difference in price per pack shown here and are worded as actions to test, since
