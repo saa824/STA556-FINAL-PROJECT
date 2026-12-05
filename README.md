@@ -1,7 +1,7 @@
 # STA556-FINAL-PROJECT
 A GitHub Repo For Samuel Anoff Addo : STA556 FINAL PROJECT
 
-# Do Mainstream Young Singles/Couples Pay More Per Pack of Chips?
+# Do Mainstream Young Singles And Couples Pay More Per Pack of Chips?
 
 ## Question
 
@@ -38,6 +38,7 @@ STA556-FINAL-PROJECT/
 │       └── cleaning_log.csv           # records removed at each cleaning step
 │
 ├── src/                               # reusable functions
+│   ├── describe.py                    # describe the structure of the raw files
 │   ├── cleaning.py                    # standardise names, remove non-chip products and outliers
 │   ├── features.py                    # pack size, brand, price per pack, card-level summary
 │   └── stats.py                       # permutation test, bootstrap, segment intervals
@@ -53,20 +54,70 @@ STA556-FINAL-PROJECT/
 └── figures/                           # figures saved by the notebooks and the report
 ```
 
+## How to Run
+
+All commands are run from the repository root.
+1. Clone this repository.
+
+2. Requirements : Install
+
+- Python 3 (developed with 3.14)
+- [Quarto](https://quarto.org/docs/get-started/) (developed with 1.10.19)
+- Git
+
+3. Create and activate a virtual environment, then install the packages:
+
+   ```
+   python -m venv .venv
+   .venv\Scripts\Activate.ps1        # Windows PowerShell
+   # source .venv/bin/activate       # macOS / Linux
+   pip install -r requirements.txt
+   ```
+   If PowerShell blocks the activation script, run
+`Set-ExecutionPolicy -Scope CurrentUser -ExecutionPolicy RemoteSigned` once and try again.
+
+4. Render the report:
+
+   ```
+   quarto render reports/final_project.qmd
+   ```
+
+This runs all the analysis code and writes `reports/final_project.html`, which
+holds the full write-up with its tables and figures. It also saves the figures
+to `figures/`. Rendering takes a couple of minutes because of the bootstrap
+and permutation steps. The random seed is fixed (556), so every run gives the
+same numbers. The report stops with an error if one of its built-in checks fails.
+
+
+5. Optional: rebuild the processed data and rerun the notebooks
+
+The processed files in `data/processed/` are included, so step 3 works as it is.
+To rebuild them from the raw data, run the notebooks in `notebooks/` in order,
+each from top to bottom (Restart and Run All):
+
+1. `01_Analysis.ipynb` reads `data/raw/`, cleans and joins the data, and writes `data/processed/`.
+2. `02_Analysis.ipynb` makes the descriptive summaries and exploratory figures.
+3. `03_Statistical_Analysis.ipynb` runs the permutation test, the bootstrap and the validation checks.
+
+The raw data in `data/raw/` is never modified.
+
 
 ## Method
 
-The outcome is price per pack (total sales divided by packs bought), computed
-once per loyalty card so that customers with many purchases are not counted many
-times. The focus segment is compared with all other cards using:
+1. **Outcome:** Price per pack, which is total sales divided by packs bought, calculated once per loyalty card (71,287 cards), so that customers with many purchases are not counted many times
 
-- a **permutation test** (10,000 shuffles, two-sided) for the question "could chance produce this gap?";
-- a **percentile bootstrap** (10,000 resamples) for the size and precision of the gap.
+2. **Groups:** The focus group is the Young Singles and Couples life stage in the Mainstream tier (7,917 cards) The comparison group is all other cards, meaning every other combination of life stage and tier (63,370 cards)
 
-The methods are checked on simulated data with a known gap, under five different
-seeds, and against SciPy. The random seed is 556.
+3. **Statistic:** The difference in mean price per pack, focus group minus comparison group
 
-## Headline result
+4. **Permutation test:** Segment labels are shuffled 10,000 times, keeping group sizes fixed, to show the gaps that chance alone produces. The two-sided p-value is the share of shuffled gaps at least as large as the observed one, with 1 added to the numerator and denominator
+
+5. **Bootstrap:** Each group is resampled with replacement 10,000 times, and the middle 95% of the resampled gaps gives a 95% percentile interval for the gap
+
+6. **Checks:** The functions were tested on simulated data with a known gap, repeated under five different seeds, and compared with `scipy.stats.bootstrap` and `scipy.stats.permutation_test`
+
+
+## Main Findings
 
 Mainstream Young Singles/Couples pay about **$0.28 more per pack** than all other
 customers (about 7% higher). No shuffled gap reached the observed one
@@ -75,35 +126,4 @@ customers (about 7% higher). No shuffled gap reached the observed one
 association only: pack size and brand are not controlled, so the data do not
 show why the gap exists. See the Limitations section of the report.
 
-## How to Run
 
-All commands are run from the repository root.
-
-1. Create and activate a virtual environment, then install the packages:
-
-   ```
-   python -m venv .venv
-   .venv\Scripts\Activate.ps1        # Windows PowerShell
-   # source .venv/bin/activate       # macOS / Linux
-   pip install -r requirements.txt
-   ```
-
-2. Install [Quarto](https://quarto.org/docs/get-started/) (developed with 1.10.19, Python 3.14).
-
-3. Render the report:
-
-   ```
-   quarto render reports/final_project.qmd
-   ```
-
-   This produces `reports/final_project.html`, which contains all text, tables
-   and figures, generated from the code. The figures are also saved to `figures/`.
-
-The processed files in `data/processed/` are included, so the report renders
-directly. To rebuild them from the raw data, run `notebooks/01_Analysis.ipynb`
-from top to bottom.
-
-
-
-The notebooks are the working record of the analysis. The report is
-self-contained and is the document to read.

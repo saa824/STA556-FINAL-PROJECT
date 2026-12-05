@@ -20,7 +20,14 @@ import matplotlib.pyplot as plt
 import matplotlib.dates as mdates
 import seaborn as sns
 
+from src.describe import (
+    variable_table, 
+    TRANSACTION_MEANING, 
+    CUSTOMER_MEANING
+)
+
 from src.features import card_level_summary
+
 from src.stats import (
     difference_in_means,
     permutation_test,
@@ -28,6 +35,8 @@ from src.stats import (
     percentile_interval,
     segment_mean_intervals,
 )
+
+
 
 SEED = 556
 N_PERM = 10_000
@@ -51,22 +60,94 @@ n_cards = df_cust["LYLTY_CARD_NBR"].nunique()
 n_stores = df_cust["STORE_NBR"].nunique()
 ```
 
+# Abstract
+
+
+```{python}
+#| label: abstract-numbers
+#| include: false
+from scipy import stats as sp_stats
+
+cards = card_level_summary(df_cust)
+assert cards["LYLTY_CARD_NBR"].is_unique      # one row per card
+
+in_focus = (
+    (cards["LIFESTAGE"] == "YOUNG SINGLES/COUPLES")
+    & (cards["PREMIUM_CUSTOMER"] == "Mainstream")
+)
+group_a = cards.loc[in_focus, "price_per_pack"].to_numpy()
+group_b = cards.loc[~in_focus, "price_per_pack"].to_numpy()
+observed_gap = group_a.mean() - group_b.mean()
+pct_gap = 100 * observed_gap / group_b.mean()
+
+# The report stops with an error if the groups do not add up
+assert len(group_a) > 0
+assert len(group_a) + len(group_b) == len(cards) == n_cards
+
+observed, p_value, null = permutation_test(
+    group_a, group_b, n_perm=N_PERM, rng=np.random.default_rng(SEED)
+)
+boot_diffs = bootstrap_two_sample(
+    group_a, group_b, n_boot=N_BOOT, rng=np.random.default_rng(SEED)
+)
+ci_low, ci_high = percentile_interval(boot_diffs)
+
+n_extreme = int((np.abs(null) >= abs(observed)).sum())
+null_sd = null.std()
+null_max = np.abs(null).max()
+
+# The report stops with an error if these results are inconsistent
+assert np.isclose(observed, observed_gap)
+assert np.isclose(p_value, (1 + n_extreme) / (N_PERM + 1))
+assert ci_low < observed < ci_high
+
+n_segments = cards.groupby(["LIFESTAGE", "PREMIUM_CUSTOMER"]).ngroups
+```
+
+This report asks whether customers in the Young Singles and Couples life stage
+and the Mainstream tier pay more per pack of chips than all other customers of a
+grocery chain. Using one price per loyalty card, the focus group pays an
+average of `{python} f"${group_a.mean():.3f}"` per pack, against
+`{python} f"${group_b.mean():.3f}"` for all other customers, a gap of
+`{python} f"${observed:.3f}"` or about `{python} f"{pct_gap:.1f}"`%. In a
+permutation test with `{python} f"{N_PERM:,}"` shuffles of the segment labels,
+`{python} "none" if n_extreme == 0 else n_extreme` produced a gap as large as the
+observed one (p = `{python} f"{p_value:.4f}"`), and a 95% bootstrap interval for
+the gap runs from `{python} f"${ci_low:.3f}"` to `{python} f"${ci_high:.3f}"`.
+The segment also has the highest mean price per pack of all
+`{python} n_segments` customer segments. The result is an association: the data do
+not show why the segment pays more, because pack size and brand are not
+controlled, and the gap is modest in size.
 
 # Introduction
 
 ## Background
 
-A grocery retail chain sells chips across its stores and records every purchase
-made with a loyalty card. Each card is linked to two labels: a life stage
-(from young singles and couples through families to retirees) and a customer
-tier (Budget, Mainstream or Premium) that reflects purchasing power. Together,
-the labels show who is buying what.
+A grocery retail chain sells chips alongside thousands of other products. Chips
+are an everyday purchase, and shelf space for them is limited: every brand and
+pack size on the shelf competes with the others, and every price sets how much
+shoppers pay for the same packet of chips.
+
+To understand who its shoppers are, the chain runs a loyalty card programme.
+Each time a customer scans a card at the checkout, the purchase is recorded
+against that card, so the chain sees what was bought and who bought it. Each
+card also carries two labels from the retailer: a life stage, ranging from young
+singles and couples through families to retirees, and a customer tier (Budget,
+Mainstream or Premium) that reflects purchasing power. Together, the labels
+describe who is buying what.
 
 Between July 2018 and June 2019, the cleaned data record
 `{python} f"{len(df_cust):,}"` chip transactions made by
 `{python} f"{df_cust['LYLTY_CARD_NBR'].nunique():,}"` loyalty cards across
 `{python} df_cust['STORE_NBR'].nunique()` stores, with total sales of
 `{python} f"${df_cust['TOT_SALES'].sum():,.0f}"`.
+
+Some groups of customers matter more than others to the chain. One of them is
+Mainstream Young Singles and Couples, which is among the three segments with the
+highest total chip sales (@fig-segments). A group that brings in a large share of sales raises a natural question about how
+its members shop. High sales can come from buying many packs, from paying more
+for each pack, or from both. This report looks at the second: do they pay more
+per pack?
 
 ## The Business Question
 
@@ -100,11 +181,14 @@ transaction between July 2018 and June 2019, and a customer file giving each
 loyalty card a life stage and a customer tier. The two files are joined on the
 loyalty card number.
 
-The raw transaction file contains `{python} f"{n_cards_raw:,}"` loyalty cards
-and `{python} n_stores_raw` stores. Cleaning removes
-`{python} f"{n_cards_raw - n_cards:,}"` cards, which bought only salsa or the
-removed bulk purchases and therefore have no chip records, and
-`{python} n_stores_raw - n_stores` store whose records were all removed.
+The raw transaction file records purchases by `{python} f"{n_cards_raw:,}"`
+loyalty cards at `{python} n_stores_raw` stores. Cleaning removes records, and
+some cards had nothing else to keep: `{python} f"{n_cards_raw - n_cards:,}"`
+cards bought only salsa or the two bulk purchases, so no chip purchase remains
+for them and they drop out of the analysis. `{python} n_stores_raw - n_stores`
+store drops out for the same reason, because every record it had was removed.
+The analysis therefore covers `{python} f"{n_cards:,}"` cards and
+`{python} n_stores` stores.
 
 ## Unit of Observation
 
@@ -113,29 +197,130 @@ statistical comparison, the unit is one loyalty card, using the card's total
 sales divided by its total packs. This ensures that a customer with many
 purchases is not counted many times.
 
-## Variables
+## Data Description
 
-| Variable | Meaning |
-|---|---|
-| `LYLTY_CARD_NBR` | Loyalty card number, used to join the two files |
-| `LIFESTAGE` | Life stage of the customer (7 groups), as labeled by the retailer |
-| `PREMIUM_CUSTOMER` | Customer tier: Budget, Mainstream or Premium |
-| `PROD_QTY`, `TOT_SALES` | Packs bought and dollars spent on a transaction record |
-| `price_per_pack` | `TOT_SALES / PROD_QTY`, derived |
+```{python}
+#| label: data-description
+#| include: false
+trans_raw = pd.read_csv("data/raw/Q_Transaction_Data.csv", parse_dates=["DATE"])
+cust_raw = pd.read_csv("data/raw/Q_Purchase_Behaviour.csv")
+
+trans_table = variable_table(trans_raw, TRANSACTION_MEANING)
+cust_table = variable_table(cust_raw, CUSTOMER_MEANING)
+
+date_note = "The date column was read as a calendar date."
+example_product = trans_raw["PROD_NAME"].iloc[0]
+n_brands = df_cust["brand"].nunique()
+n_sizes = df_cust["pack_g"].nunique()
+```
+
+The transaction file records chip purchases at the checkout. It has
+`{python} f"{trans_raw.shape[0]:,}"` rows and `{python} trans_raw.shape[1]`
+columns, listed in @tbl-trans-vars.
+
+```{python}
+#| label: tbl-trans-vars
+#| tbl-cap: "Columns of the transaction file, with their types and meanings"
+trans_table
+```
+
+Each row is one product bought in one transaction: it names the product, the
+number of packs bought and the dollars spent. Three columns carry what matters
+for this report. `PROD_QTY` and `TOT_SALES` give the packs bought and the money paid, and dividing the money paid by the packs bought gives the price per pack. `LYLTY_CARD_NBR`
+ties the purchase to a loyalty card, which is the link to the customer file.
+`PROD_NAME` holds the brand, the product description and the pack size in one
+text field, for example `{python} example_product`; spelling and spacing are not
+consistent in names like this one, which is why the names are standardised
+before the brand and pack size are taken from them. The remaining columns say
+when and where the purchase happened and identify it: `DATE`, which runs from
+`{python} trans_raw['DATE'].min().strftime('%d %B %Y')` to
+`{python} trans_raw['DATE'].max().strftime('%d %B %Y')`, `STORE_NBR`, which
+covers `{python} n_stores_raw` stores, and `TXN_ID` and `PROD_NBR`, which
+identify the transaction and the product (`{python} f"{trans_raw['PROD_NBR'].nunique():,}"`
+distinct products).
+
+The customer file has one row for each loyalty card: it has
+`{python} f"{cust_raw.shape[0]:,}"` rows and `{python} cust_raw.shape[1]` columns
+(@tbl-cust-vars).
+
+```{python}
+#| label: tbl-cust-vars
+#| tbl-cap: "Columns of the customer file, with their types and meanings"
+cust_table
+```
+
+`LYLTY_CARD_NBR` is the key that joins the two files. The other two columns give
+the customer's life stage and tier, which are explained next.
+
+
+**Life stage.** The life stage describes a customer's household and age group.
+Young Singles and Couples are younger adults who live alone or with a partner,
+as distinct from the three family stages (New Families, Young Families and Older
+Families). Midage Singles and Couples and Older Singles and Couples are the same
+kind of household at later ages, and Retirees are customers who have retired.
+
+**Customer tier.** The tier describes a customer's purchasing power and spending
+behaviour. Budget customers are price-conscious and tend to buy lower-priced
+products, Mainstream customers are typical mid-market shoppers, and Premium
+customers tend to favour higher-priced products. The tier is a label assigned by
+the retailer and not a measured price level, so this report uses it to group
+customers and then measures what each group actually pays per pack.
+
+Three variables were derived for the analysis. Pack size in grams (`pack_g`) is
+the number before the letter g in the product name, and the data contain
+`{python} n_sizes` distinct pack sizes. Brand (`brand`) is the first word of the
+product name, with abbreviations and misspellings standardised, which gives
+`{python} n_brands` brands. Price per pack (`price_per_pack`) is `TOT_SALES`
+divided by `PROD_QTY`. After cleaning, joining and adding these variables, the
+analysis data have `{python} f"{df_cust.shape[0]:,}"` rows and
+`{python} df_cust.shape[1]` columns.
 
 
 ## Cleaning
 
-Three problems were found in the raw transaction file and removed
-(@tbl-cleaning): one exact duplicate record; salsa products, which are not
-chips and so fall outside the question; and two bulk purchases of 200 packs
-each, both from a single loyalty card with no other purchases. These are almost
-certainly commercial purchases and would distort the averages. The threshold of
-more than 10 packs in one record is a judgement call.
+```{python}
+#| label: cleaning-numbers
+#| include: false
+clog = pd.read_csv("data/processed/cleaning_log.csv", index_col=0)["count"]
+
+names = trans_raw["PROD_NAME"].str.replace(r"\s+", " ", regex=True).str.strip()
+dups = trans_raw[trans_raw.duplicated(keep=False)]
+dup_row = dups.iloc[0]
+dup_product = names.loc[dup_row.name]
+dup_qty = int(dup_row["PROD_QTY"])
+dup_store = int(dup_row["STORE_NBR"])
+dup_card = int(dup_row["LYLTY_CARD_NBR"])
+
+salsa_mask = names.str.contains("salsa", case=False)
+salsa_products = sorted(names[salsa_mask].unique())
+
+bulk = trans_raw[trans_raw["PROD_QTY"] > 10]
+bulk_card = int(bulk["LYLTY_CARD_NBR"].iloc[0])
+bulk_store = int(bulk["STORE_NBR"].iloc[0])
+bulk_qty = int(bulk["PROD_QTY"].iloc[0])
+bulk_sales = float(bulk["TOT_SALES"].iloc[0])
+largest_normal_qty = int(trans_raw.loc[trans_raw["PROD_QTY"] <= 10, "PROD_QTY"].max())
+
+# The report stops with an error if the cleaning log and the raw file disagree
+assert len(dups) - len(dups.drop_duplicates()) == clog["exact duplicates removed"]
+assert salsa_mask.sum() == clog["salsa lines removed"]
+assert len(bulk) == clog["bulk-purchase lines removed"]
+assert bulk["LYLTY_CARD_NBR"].nunique() == 1
+assert (trans_raw["LYLTY_CARD_NBR"] == bulk_card).sum() == len(bulk)
+assert clog["raw rows"] - clog["exact duplicates removed"] - clog["salsa lines removed"] \
+    - clog["bulk-purchase lines removed"] == clog["rows kept"]
+```
+
+Before the analysis, the transaction file was checked for problems that could
+distort the price per pack. Three were found and removed, record by record
+(@tbl-cleaning). The raw file itself is never changed: the cleaned data are
+saved separately, and the cleaning changes no prices or quantities. Product
+names contained irregular spacing, so repeated spaces were collapsed before the
+names were searched or read.
 
 ```{python}
 #| label: tbl-cleaning
-#| tbl-cap: "Records removed at each cleaning step."
+#| tbl-cap: "Transaction records removed at each cleaning step, and records kept"
 labels = {
     "raw rows": "Raw transaction records",
     "exact duplicates removed": "Exact duplicates removed",
@@ -143,61 +328,143 @@ labels = {
     "bulk-purchase lines removed": "Bulk purchases removed (more than 10 packs)",
     "rows kept": "Records kept for analysis",
 }
-cleaning_log = pd.read_csv("data/processed/cleaning_log.csv", index_col=0).rename(index=labels)
-cleaning_log["count"] = cleaning_log["count"].map("{:,}".format)
-cleaning_log.rename(columns={"count": "Records"}).rename_axis("Step")
+cleaning_table = pd.read_csv("data/processed/cleaning_log.csv", index_col=0).rename(index=labels)
+cleaning_table["count"] = cleaning_table["count"].map("{:,}".format)
+cleaning_table.rename(columns={"count": "Records"}).rename_axis("Step").reset_index().style.hide(axis="index")
 ```
+
+**Exact duplicate.** One record appears twice with the same value in every
+column: a purchase of `{python} dup_qty` packs of
+`{python} dup_product` for `{python} f"${dup_row['TOT_SALES']:.2f}"`, on
+`{python} dup_row["DATE"].strftime("%d %B %Y")` at store
+`{python} dup_store` by loyalty card `{python} dup_card`.
+Because the transaction identifier is the same, the second copy records the
+same purchase twice, so one copy was removed.
+
+**Salsa.** The question concerns chips, but the file also lists salsa and dips.
+Records whose product name contains the word salsa were identified, which gives
+`{python} len(salsa_products)` distinct products, for example
+`{python} salsa_products[0]` and `{python} salsa_products[-1]`. They make up
+`{python} f"{clog['salsa lines removed']:,}"` records, or
+`{python} f"{100 * clog['salsa lines removed'] / clog['raw rows']:.1f}"`% of the raw
+file. They fall outside the question, so keeping them would mix a different
+product into the price per pack of chips, and they were removed.
+
+**Bulk purchases.** Two records each show `{python} bulk_qty`
+packs of a single product, costing `{python} f"${bulk_sales:,.2f}"`
+each. Both belong to loyalty card `{python} bulk_card`, at store
+`{python} bulk_store`, on `{python} bulk["DATE"].min().strftime("%d %B %Y")`
+and `{python} bulk["DATE"].max().strftime("%d %B %Y")`, and the card has no
+other purchases. In every other record, at most `{python} largest_normal_qty`
+packs were bought at once. These two records look like commercial buying and not
+the shopping of an ordinary customer, and they would pull the averages upward,
+so they were removed. The limit of more than 10 packs in one record is a
+judgement call, but any limit between `{python} largest_normal_qty` and
+`{python} bulk_qty` packs would remove exactly the same two
+records.
+
+After these steps, `{python} f"{clog['rows kept']:,}"` records remain, which is
+`{python} f"{100 * clog['rows kept'] / clog['raw rows']:.1f}"`% of the raw file.
 
 ## Missing Data
 
 ```{python}
 #| label: missing-check
 #| include: false
-n_missing_values = int(df_cust.isna().sum().sum())
+n_missing_trans = int(trans_raw.isna().sum().sum())
+n_missing_cust = int(cust_raw.isna().sum().sum())
+n_missing_analysis = int(df_cust.isna().sum().sum())
+
+min_qty = int(df_cust["PROD_QTY"].min())
+min_sales = float(df_cust["TOT_SALES"].min())
+
 all_days = pd.date_range(df_cust["DATE"].min(), df_cust["DATE"].max())
 missing_days = all_days.difference(pd.DatetimeIndex(df_cust["DATE"].unique()))
 missing_text = ", ".join(d.strftime("%d %B %Y") for d in missing_days)
+
+# The report stops with an error if the statements below would no longer be true
+assert n_missing_trans == 0 and n_missing_cust == 0 and n_missing_analysis == 0
+assert min_qty > 0 and min_sales > 0
+assert list(missing_days) == [pd.Timestamp("2018-12-25")]
 ```
 
-The analysis data contain `{python} n_missing_values` empty cells, so no values
-needed to be filled in or removed. The calendar days in the period with no
-transactions are: `{python} missing_text`. This is consistent with stores being
-closed on Christmas Day, and it is treated as a real-world gap, not a data
-error. No imputation was needed.
+Missing data was checked in four ways. First, every column of both raw
+files was checked for empty cells: the transaction file has
+`{python} n_missing_trans` and the customer file has `{python} n_missing_cust`.
+Second, the same check was repeated on the analysis data, after cleaning,
+joining and adding the pack size, brand and price per pack, and found
+`{python} n_missing_analysis` empty cells, so every loyalty card has a life stage
+and a tier and every product name yielded a pack size and a brand. Third,
+data can also be missing when a value is present but impossible, such as
+a zero quantity or a zero sale. The smallest quantity in the data is
+`{python} min_qty` pack and the smallest sale is `{python} f"${min_sales:.2f}"`,
+so there are no such values.
 
-## Joining the files
+Fourth, the calendar was checked for days without any transaction. Between the
+first and the last date, the only such day is `{python} missing_text`. This is
+consistent with stores being closed on Christmas Day, so it is treated as a
+real-world gap and not as a data error. The comparison in this report is between
+customers and not between days, so the missing day does not affect it.
+
+Because every record is complete, no value needed to be filled in or removed,
+and no imputation was used.
+
+## Joining the Files
 
 ```{python}
 #| label: join-check
 #| include: false
-cust = pd.read_csv("data/raw/Q_Purchase_Behaviour.csv")
-n_cust_cards = len(cust)
-unmatched = int((~df_cust["LYLTY_CARD_NBR"].isin(cust["LYLTY_CARD_NBR"])).sum())
+n_cust_cards = len(cust_raw)
+unmatched = int((~df_cust["LYLTY_CARD_NBR"].isin(cust_raw["LYLTY_CARD_NBR"])).sum())
 rows_before = int(
     pd.read_csv("data/processed/cleaning_log.csv", index_col=0).loc["rows kept", "count"]
 )
 rows_after = len(df_cust)
+cards_without_chips = n_cust_cards - n_cards
+
+# One card as a worked example: many records, one life stage and one tier
+ex_card = int(df_cust["LYLTY_CARD_NBR"].iloc[0])
+ex_rows = df_cust[df_cust["LYLTY_CARD_NBR"] == ex_card]
+ex_n = len(ex_rows)
+ex_stage = ex_rows["LIFESTAGE"].iloc[0].title()
+ex_tier = ex_rows["PREMIUM_CUSTOMER"].iloc[0]
 
 # The report stops with an error if any of these checks fails
-assert cust["LYLTY_CARD_NBR"].is_unique
+assert cust_raw["LYLTY_CARD_NBR"].is_unique
 assert unmatched == 0
 assert rows_before == rows_after
+assert ex_rows["LIFESTAGE"].nunique() == 1 and ex_rows["PREMIUM_CUSTOMER"].nunique() == 1
+assert {"LIFESTAGE", "PREMIUM_CUSTOMER"} <= set(df_cust.columns)
 ```
 
 The transaction file records what was bought but not who bought it, and the
-customer file records each loyalty card's life stage and tier but has no
-prices. The two files were joined on `LYLTY_CARD_NBR`. This is a many-to-one
-join: many transaction records can belong to one card, but each card appears
-once in the customer file. A left join kept every transaction, and the option
-`validate="many_to_one"` makes the join stop with an error if the customer file
-ever contained duplicate cards.
+customer file records each loyalty card's life stage and tier but has no prices.
+To compare customer groups, the life stage and tier had to be attached to every
+purchase, so the two files were joined on the loyalty card number
+(`LYLTY_CARD_NBR`).
 
-Three checks confirm that the join behaved as intended. The customer file lists
-`{python} f"{n_cust_cards:,}"` cards, each appearing exactly once. Transactions
-without a matching customer: `{python} unmatched`. The number of transaction
-records was `{python} f"{rows_before:,}"` before the join and
-`{python} f"{rows_after:,}"` after it, so the join neither lost nor duplicated
-records.
+The join is many-to-one: many transaction records can belong to one card, but
+each card appears only once in the customer file. A left join was used, with the
+transactions on the left, so that every transaction was kept and given the two
+labels of its card. The option `validate="many_to_one"` makes the join stop with
+an error if the customer file ever contained a card twice. As an example, loyalty
+card `{python} ex_card` appears in `{python} ex_n` transaction records. After the
+join, every one of those records carries the same life stage
+(`{python} ex_stage`) and tier (`{python} ex_tier`), which the customer file
+stores once.
+
+Four checks confirm that the join behaved as intended:
+
+- The customer file lists `{python} f"{n_cust_cards:,}"` cards, each appearing exactly once.
+- Transactions without a matching customer: `{python} unmatched`.
+- The number of transaction records was `{python} f"{rows_before:,}"` before the join and `{python} f"{rows_after:,}"` after it, so the join neither lost nor duplicated records.
+- Two columns were added, `LIFESTAGE` and `PREMIUM_CUSTOMER`, and neither has an empty cell.
+
+The joined data contain `{python} f"{n_cards:,}"` cards, which is
+`{python} f"{cards_without_chips:,}"` fewer than the customer file. These are the
+cards whose only purchases were removed during cleaning, so no chip purchase is
+left to attach a label to. This is intended, because the question concerns chip
+buyers.
 
 
 # Methods
@@ -218,6 +485,43 @@ the Mainstream tier. The comparison group contains all other cards. The test
 statistic is the difference in mean price per pack, focus group minus
 comparison group.
 
+
+
+## Hypotheses and Assumptions
+
+Let $\mu_F$ be the mean price per pack among loyalty cards in the focus group,
+and $\mu_O$ the mean among all other cards. The hypotheses are
+
+$$H_0:\ \mu_F = \mu_O \qquad \text{versus} \qquad H_1:\ \mu_F \neq \mu_O .$$
+
+The null hypothesis is that the focus group and all other cards have the same
+distribution of price per pack, so that the mean price per pack is the same in
+both groups. The alternative hypothesis is that the mean price per pack
+differs. The test is two-sided, so a difference in either direction counts as
+evidence against $H_0$, and the sign of the observed gap shows which group pays
+more. A significance level of 0.05 is used as the reference point. The test
+statistic is the difference in sample means,
+
+$$T = \bar{x}_F - \bar{x}_O ,$$
+
+where $\bar{x}_F$ and $\bar{x}_O$ are the average price per pack across the cards
+in each group. The permutation test shuffles the group labels, so it tests the
+stronger statement that the two groups have the same distribution of price per
+pack, and $T$ measures how far the data depart from it.
+
+
+The methods rest on the following assumptions:
+
+- **Independence of cards.** Each loyalty card contributes one price per pack,
+  which removes the dependence between records of the same card. Cards are
+  treated as independent of one another.
+- **Exchangeable labels under the null hypothesis.** If segment had no
+  relationship with price, any card could equally have carried either label.
+  This is what allows the labels to be shuffled.
+- **Cards as a sample.** The bootstrap treats the loyalty cards in the data as a
+  sample from the wider group of customers that the interval describes.
+
+
 ## Permutation Test
 
 The null hypothesis states that segment membership has no relationship with
@@ -236,6 +540,11 @@ procedure was:
    smallest value that this procedure can report is therefore
    `{python} f"{1 / (N_PERM + 1):.4f}"`.
 
+With $B$ shuffles, $T_b$ the difference in means after the $b$-th
+shuffle and $T_{\text{obs}}$ the observed difference, the two-sided p-value is
+
+$$p = \frac{1 + \#\{\, b : |T_b| \ge |T_{\text{obs}}| \,\}}{B + 1} .$$   
+
 ## Bootstrap Interval
 
 To describe the size of the gap, and how precisely it is estimated, a
@@ -245,6 +554,9 @@ original size, and the difference in means was recomputed. This was repeated
 resampled differences form a 95% interval for the gap. The same procedure
 applied to a single group gives an interval for that group's mean, which is
 used to compare all customer segments in the figures below.
+
+If $T^*_{(q)}$ denotes the $q$-th quantile of the resampled differences, the
+95% interval is $\left[\, T^*_{(0.025)},\ T^*_{(0.975)} \,\right]$. 
 
 ## Reproducibility and Checks
 
@@ -282,7 +594,7 @@ assert len(group_a) > 0
 assert len(group_a) + len(group_b) == len(cards) == n_cards
 ```
 
-## Exploring the Data
+## Exploratory Data Analysis
 
 ```{python}
 #| label: explore-numbers
@@ -290,13 +602,29 @@ assert len(group_a) + len(group_b) == len(cards) == n_cards
 price = df_cust["price_per_pack"]
 pack_counts = df_cust["pack_g"].value_counts()
 top_sizes = pack_counts.head(3)
+records_per_card = df_cust.groupby("LYLTY_CARD_NBR").size()
+spend_per_card = df_cust.groupby("LYLTY_CARD_NBR")["TOT_SALES"].sum()
+size_price_corr = float(df_cust["pack_g"].corr(price))
+
+# The report stops with an error if the text below would no longer be true
+assert size_price_corr > 0
+
+corr_label = "weak" if abs(size_price_corr) < 0.3 else "moderate" if abs(size_price_corr) < 0.6 else "strong"
 ```
 
-Across all `{python} f"{len(df_cust):,}"` transaction records, the price per
-pack ranges from `{python} f"${price.min():.2f}"` to
-`{python} f"${price.max():.2f}"`, with a mean of
-`{python} f"${price.mean():.2f}"` and a median of
-`{python} f"${price.median():.2f}"`.
+The data are not one row per customer. A loyalty card appears in a median of
+`{python} int(records_per_card.median())` transaction records over the year (a mean of
+`{python} f"{records_per_card.mean():.1f}"`), and the busiest card appears in
+`{python} int(records_per_card.max())`. The median card spent
+`{python} f"${spend_per_card.median():,.2f}"` on chips in total. Records from the
+same card tend to resemble one another, so the statistical comparison later uses
+one value per card and not one per record.
+
+Across all `{python} f"{len(df_cust):,}"` transaction records, the price per pack
+ranges from `{python} f"${price.min():.2f}"` to `{python} f"${price.max():.2f}"`,
+with a mean of `{python} f"${price.mean():.2f}"`, a median of
+`{python} f"${price.median():.2f}"` and a standard deviation of
+`{python} f"${price.std():.2f}"`.
 
 Pack size matters for interpretation. The most common pack size is
 `{python} f"{top_sizes.index[0]:.0f}"`g, which appears in
@@ -305,11 +633,57 @@ Pack size matters for interpretation. The most common pack size is
 and `{python} f"{top_sizes.index[2]:.0f}"`g
 (`{python} f"{top_sizes.iloc[2]:,}"`). Pack sizes range from
 `{python} f"{df_cust['pack_g'].min():.0f}"`g to
-`{python} f"{df_cust['pack_g'].max():.0f}"`g. Larger packs cost more, so a
-customer segment could show a higher average price per pack simply by buying
-bigger packs, not by paying more for the same product. For this reason, the
-results below are described as an association and not as proof that the segment
-pays more for the same chips.
+`{python} f"{df_cust['pack_g'].max():.0f}"`g. Pack size and price per pack are
+positively correlated in these data, but the correlation is
+`{python} corr_label` (r = `{python} f"{size_price_corr:.2f}"`), and the plot in
+@fig-pack-price shows why. A customer segment could show a higher average price
+per pack by buying bigger packs, by choosing dearer products, or by paying more
+for the same product. For this reason, the results below are described as an
+association and not as proof that the segment pays more for the same chips.
+
+@fig-pack-price shows a random sample of 5,000 transaction records, because all
+`{python} f"{len(df_cust):,}"` points would overlap. Pack sizes take only a few
+values, so the points are nudged slightly sideways, and the red points show the
+mean price per pack at each size, computed from all records.
+
+```{python}
+#| label: fig-pack-price
+#| fig-cap: "Price per pack against pack size for a random sample of 5,000 transaction records, with the mean at each size (red points)"
+sample = df_cust.sample(5_000, random_state=SEED)
+jitter = np.random.default_rng(SEED).uniform(-3, 3, len(sample))   # pack sizes are discrete
+mean_by_size = df_cust.groupby("pack_g")["price_per_pack"].mean()
+
+sns.set_theme(style="whitegrid")
+fig, ax = plt.subplots(figsize=(9, 5))
+ax.scatter(sample["pack_g"] + jitter, sample["price_per_pack"],
+           s=10, alpha=0.25, color="#3182bd", linewidths=0)
+ax.plot(mean_by_size.index, mean_by_size.values, color="#d7301f",
+        marker="o", linestyle="none", label="Mean at each pack size")
+ax.set_xlabel("Pack size (g)")
+ax.set_ylabel("Price per pack ($)")
+ax.set_title("Price per pack by pack size", loc="left")
+ax.legend(frameon=False)
+sns.despine(ax=ax)
+fig.tight_layout()
+fig.savefig("figures/03_pack_size_vs_price.png", dpi=200, bbox_inches="tight")
+plt.show()
+
+small = mean_by_size[mean_by_size.index <= 220]
+large = mean_by_size[mean_by_size.index >= 250]
+# The report stops with an error if the description below would no longer be true
+assert large.mean() > small.mean()
+```
+
+At each pack size, prices cluster at a few distinct levels, one for each of the
+products sold in that size. Up to 220g there is no steady pattern: the mean price
+per pack moves between `{python} f"${small.min():.2f}"` and
+`{python} f"${small.max():.2f}"` from one size to the next. At 250g and above the
+means are higher on average, reaching `{python} f"${mean_by_size.iloc[-1]:.2f}"`
+at `{python} f"{mean_by_size.index[-1]:.0f}"`g. Pack size is therefore only one of
+the things that separate cheaper packs from dearer ones, and brand and the
+product itself matter as well. The report cannot separate these, which is why it
+describes an association.
+
 
 @fig-segments shows total sales for every combination of life stage and tier.
 
@@ -349,15 +723,23 @@ sns.despine(ax=ax)
 fig.tight_layout()
 fig.savefig("figures/01_sales_by_segment.png", dpi=200, bbox_inches="tight")
 plt.show()
+
+# The report stops with an error if the three segments named in the text change
+top3 = set(map(tuple, sales.nlargest(3, "TOT_SALES")[["LIFESTAGE", "PREMIUM_CUSTOMER"]].to_numpy()))
+assert top3 == {
+    ("YOUNG SINGLES/COUPLES", "Mainstream"),
+    ("OLDER FAMILIES", "Budget"),
+    ("RETIREES", "Mainstream"),
+}
 ```
 
-Young Singles/Couples (Mainstream), Older Families (Budget) and Retirees
-(Mainstream) generate the most sales. Total sales depend on how many customers
-a segment has as well as how much each spends, so @fig-segments shows where
+Young Singles and Couples (Mainstream), Older Families (Budget) and Retirees
+(Mainstream) generate the most sales. Total sales depend on how many customers a
+segment has as well as how much each spends, so @fig-segments shows where
 revenue comes from, not which segment pays more per pack.
 
-Monthly totals over the observation period are shown in @fig-monthly, which
-also marks the one day with no transactions.
+Monthly totals over the observation period are shown in @fig-monthly, which also
+marks the one day with no transactions.
 
 ```{python}
 #| label: fig-monthly
@@ -382,64 +764,100 @@ fig.savefig("figures/02_monthly_sales.png", dpi=200, bbox_inches="tight")
 plt.show()
 ```
 
+Monthly sales were highest in `{python} monthly.idxmax().strftime("%B %Y")`, at
+`{python} f"${monthly.max():,.0f}"` thousand, and lowest in
+`{python} monthly.idxmin().strftime("%B %Y")`, at
+`{python} f"${monthly.min():,.0f}"` thousand.
+
+These summaries describe all records together. The next section turns to the
+question itself: it reduces the data to one price per loyalty card and compares
+the focus group with all other customers.
+
 ## The Two Groups
 
+```{python}
+#| label: groups-numbers
+#| include: false
+sd_a, sd_b = group_a.std(ddof=1), group_b.std(ddof=1)
+pooled_sd = np.sqrt(
+    ((len(group_a) - 1) * sd_a**2 + (len(group_b) - 1) * sd_b**2)
+    / (len(group_a) + len(group_b) - 2)
+)
+effect = observed_gap / pooled_sd
+effect_label = (
+    "small" if effect < 0.2 else "small to moderate" if effect < 0.5 else "moderate to large"
+)
+
+# The report stops with an error if the description below would no longer be true
+assert abs(np.median(group_a) - group_a.mean()) < 0.1
+assert abs(np.median(group_b) - group_b.mean()) < 0.1
+```
+
 After aggregation, the data contain one price per pack for each of the
-`{python} f"{len(cards):,}"` loyalty cards. Of these,
-`{python} f"{len(group_a):,}"` cards belong to Mainstream Young
-Singles/Couples and `{python} f"{len(group_b):,}"` belong to all other
-customers. @tbl-groups summarises the two groups.
+`{python} f"{len(cards):,}"` loyalty cards: the card's total sales divided by the
+packs it bought. Of these, `{python} f"{len(group_a):,}"` cards belong to the
+Young Singles and Couples life stage in the Mainstream tier, which is the focus
+group, and `{python} f"{len(group_b):,}"` belong to all other customers.
+@tbl-groups summarises the two groups.
 
 ```{python}
 #| label: tbl-groups
 #| tbl-cap: "Price per pack (dollars) by loyalty card: focus group and all other customers"
 summary = (
     cards.assign(
-        Group=np.where(in_focus, "Mainstream Young Singles/Couples", "All other customers")
+        Group=np.where(in_focus, "Young Singles and Couples, Mainstream", "All other customers")
     )
     .groupby("Group")["price_per_pack"]
     .agg(Cards="count", Mean="mean", SD="std", Median="median")
-    .round(3)
+    .sort_index(ascending=False)
+    .reset_index()
 )
-summary
+summary["Cards"] = summary["Cards"].map("{:,}".format)
+summary.style.hide(axis="index").format({"Mean": "{:.3f}", "SD": "{:.3f}", "Median": "{:.3f}"})
 ```
 
-The focus group pays an average of `{python} f"${group_a.mean():.3f}"` per pack,
-compared with `{python} f"${group_b.mean():.3f}"` for all other customers. The
-observed gap is `{python} f"${observed_gap:.3f}"` per pack, or about
-`{python} f"{pct_gap:.1f}"`% above the average of the other customers. Whether a
-gap of this size could arise by chance alone is examined next.
+On average, the focus group pays `{python} f"${group_a.mean():.3f}"` per pack,
+against `{python} f"${group_b.mean():.3f}"` for all other customers. The gap is
+`{python} f"${observed_gap:.3f}"` per pack, about `{python} f"{pct_gap:.1f}"`%
+above the other customers. In both groups the median is close to the mean, so a
+few unusually high or low cards are not driving the averages, and prices vary by a
+similar amount across cards (standard deviations of
+`{python} f"${sd_a:.3f}"` and `{python} f"${sd_b:.3f}"`). Relative to that
+variation, the gap is about `{python} f"{effect:.2f}"` standard deviations, a
+`{python} effect_label` difference by common rules of thumb. Whether a gap of this
+size could arise by chance alone is examined next.
 
 ## Permutation Test Results
 
 ```{python}
-#| label: test-results
+#| label: permutation-numbers
 #| include: false
-observed, p_value, null = permutation_test(
-    group_a, group_b, n_perm=N_PERM, rng=np.random.default_rng(SEED)
-)
-boot_diffs = bootstrap_two_sample(
-    group_a, group_b, n_boot=N_BOOT, rng=np.random.default_rng(SEED)
-)
-ci_low, ci_high = percentile_interval(boot_diffs)
+z_gap = observed / null_sd
+if n_extreme == 0:
+    extreme_text = "None of the shuffles"
+    floor_text = (
+        f", which is the smallest value that {N_PERM:,} shuffles can report, so it is "
+        f"best read as at most {p_value:.4f}"
+    )
+else:
+    extreme_text = f"{n_extreme:,} of the shuffles"
+    floor_text = ""
+p_text = f"{p_value:.4f}{floor_text}"
 
-n_extreme = int((np.abs(null) >= abs(observed)).sum())
-null_sd = null.std()
-null_max = np.abs(null).max()
-
-# The report stops with an error if these results are inconsistent
-assert np.isclose(observed, observed_gap)
-assert np.isclose(p_value, (1 + n_extreme) / (N_PERM + 1))
-assert ci_low < observed < ci_high
+# The report stops with an error if the shuffled gaps are not centred on zero
+assert abs(null.mean()) < null_sd / 5
 ```
 
-Across the `{python} f"{N_PERM:,}"` shuffles, the gaps produced by chance alone
-had a standard deviation of `{python} f"${null_sd:.4f}"`, and the largest
-shuffled gap in either direction was `{python} f"${null_max:.4f}"`
-(@fig-permutation). The observed gap of `{python} f"${observed:.3f}"` lies far
-outside this range. Of the shuffles, `{python} n_extreme` produced a gap at
-least as large as the observed one, which gives a two-sided p-value of
-`{python} f"{p_value:.4f}"`.
+The permutation test builds the gaps that arise when segment labels carry no
+information. Across the `{python} f"{N_PERM:,}"` shuffles, these gaps are centred
+on zero, with a standard deviation of `{python} f"${null_sd:.4f}"`, and the
+largest shuffled gap in either direction was `{python} f"${null_max:.4f}"`. In
+@fig-permutation, the bars show the shuffled gaps and the red line shows the
+observed gap of `{python} f"${observed:.3f}"`, which lies about
+`{python} f"{z_gap:.0f}"` shuffled-gap standard deviations from zero and far
+outside everything chance produced. `{python} extreme_text` produced a gap at
+least as large as the observed one, so the two-sided p-value is
+`{python} p_text`. Chance alone does not explain the gap.
 
 ```{python}
 #| label: fig-permutation
@@ -467,6 +885,7 @@ plt.show()
 #| include: false
 boot_se = boot_diffs.std(ddof=1)
 boot_mean = boot_diffs.mean()
+ci_half_width = (ci_high - ci_low) / 2
 
 # The resampled gaps should be centred near the observed gap
 assert abs(boot_mean - observed) < boot_se
@@ -474,18 +893,22 @@ assert abs(boot_mean - observed) < boot_se
 
 The permutation test asks whether chance alone could produce the gap. The
 bootstrap asks a different question: how precisely is the gap estimated?
-Resampling each group with replacement mimics drawing new samples of cards from
-the same population. The `{python} f"{N_BOOT:,}"` resampled gaps (@fig-bootstrap)
-are centred near the observed gap, at `{python} f"${boot_mean:.3f}"`, rather
-than at zero as in the permutation test. Their standard deviation, the
-bootstrap standard error, is `{python} f"${boot_se:.4f}"`.
+Resampling each group of cards with replacement mimics drawing new samples of
+customers from the same population, and every resample gives a new estimate of
+the gap. The `{python} f"{N_BOOT:,}"` resampled gaps (@fig-bootstrap) are centred
+near the observed gap, at `{python} f"${boot_mean:.3f}"`, and not at zero as in
+the permutation test. Their standard deviation, the bootstrap standard error, is
+`{python} f"${boot_se:.4f}"`.
 
-The 95% percentile interval for the gap runs from
-`{python} f"${ci_low:.3f}"` to `{python} f"${ci_high:.3f}"`. The interval lies
-entirely above zero, so the data are consistent with a gap of roughly
+The 95% percentile interval for the gap runs from `{python} f"${ci_low:.3f}"` to
+`{python} f"${ci_high:.3f}"`, a half-width of about
+`{python} f"${ci_half_width:.3f}"`. The interval is narrow relative to the gap
+itself and lies entirely above zero, which agrees with the permutation test. The
+data are therefore consistent with a gap of roughly
 `{python} f"{100 * ci_low / group_b.mean():.1f}"`% to
-`{python} f"{100 * ci_high / group_b.mean():.1f}"`% above the average price paid
-by other customers.
+`{python} f"{100 * ci_high / group_b.mean():.1f}"`% above the average price paid by
+other customers, so both the direction and the size of the gap are estimated
+precisely.
 
 ```{python}
 #| label: fig-bootstrap
@@ -508,10 +931,14 @@ plt.show()
 
 ## Checks on the Methods
 
-Three checks were made to confirm that the methods behave as intended.
+Three checks were made, each answering a different question: do the functions
+recover a known answer, does the result depend on the random numbers used, and
+does it agree with an independent implementation?
 
 **Simulated data with a known gap.** Two artificial groups of 1,000 values were
-generated with a true difference of -0.5. The functions recovered it.
+generated, one with mean 0 and one with mean 0.5, so that the true difference
+(first group minus second) is -0.5. If the functions work, they should recover
+it.
 
 ```{python}
 #| label: check-simulated
@@ -532,18 +959,19 @@ assert abs(sim_obs - (-0.5)) < 0.1
 assert sim_lo < -0.5 < sim_hi
 ```
 
-The estimated gap was `{python} f"{sim_obs:.3f}"`, the p-value was
-`{python} f"{sim_p:.4f}"`, and the 95% bootstrap interval ran from
-`{python} f"{sim_lo:.3f}"` to `{python} f"{sim_hi:.3f}"`, which contains the
-true value.
+They did: the estimated gap was `{python} f"{sim_obs:.3f}"`, the 95% bootstrap
+interval ran from `{python} f"{sim_lo:.3f}"` to `{python} f"{sim_hi:.3f}"`, which
+contains the true value, and the p-value was `{python} f"{sim_p:.4f}"`, which is
+the smallest value that 2,000 shuffles can report.
 
-**Different random seeds.** The permutation test and the bootstrap were repeated
-under five different seeds, with 2,000 shuffles and resamples each
-(@tbl-seeds).
+**Different random seeds.** Shuffling and resampling are random, so a different
+seed gives slightly different numbers. The permutation test and the bootstrap
+were therefore repeated under five seeds, with 2,000 shuffles and resamples each
+(@tbl-seeds). If the results are sound, only small differences should appear.
 
 ```{python}
 #| label: tbl-seeds
-#| tbl-cap: "Results under five different random seeds"
+#| tbl-cap: "Permutation test and bootstrap results under five different random seeds"
 rows = []
 for seed in [1, 2, 3, 4, 5]:
     _, p, null_s = permutation_test(
@@ -560,25 +988,44 @@ for seed in [1, 2, 3, 4, 5]:
         "Interval lower": round(lo, 3),
         "Interval upper": round(hi, 3),
     })
-seed_table = pd.DataFrame(rows).set_index("Seed")
-seed_table
+seed_table = pd.DataFrame(rows)
+seed_table.style.hide(axis="index").format(
+    {"p-value": "{:.4f}", "SD of shuffled gaps": "{:.4f}",
+     "Interval lower": "{:.3f}", "Interval upper": "{:.3f}"}
+)
 ```
 
-The p-value ranged from `{python} f"{seed_table['p-value'].min():.4f}"` to
-`{python} f"{seed_table['p-value'].max():.4f}"`, and the interval limits varied
-by no more than
-`{python} f"${max(seed_table['Interval lower'].max() - seed_table['Interval lower'].min(), seed_table['Interval upper'].max() - seed_table['Interval upper'].min()):.3f}"`.
-The conclusion does not depend on the random numbers used.
+```{python}
+#| label: seeds-numbers
+#| include: false
+p_min, p_max = seed_table["p-value"].min(), seed_table["p-value"].max()
+if p_min == p_max:
+    seed_p_text = f"The p-value was {p_min:.4f} under every seed"
+else:
+    seed_p_text = f"The p-value ranged from {p_min:.4f} to {p_max:.4f}"
+interval_spread = max(
+    seed_table["Interval lower"].max() - seed_table["Interval lower"].min(),
+    seed_table["Interval upper"].max() - seed_table["Interval upper"].min(),
+)
+```
 
-**Comparison with SciPy.** The bootstrap interval was compared with the one from
-`scipy.stats.bootstrap`. The permutation test was compared with
-`scipy.stats.permutation_test` on a small random subsample of 20 cards per group,
-because the p-value on the full data is at the smallest value the procedure can
-report and would not distinguish the two implementations (@tbl-scipy).
+`{python} seed_p_text`, the standard deviation of the shuffled gaps stayed between
+`{python} f"{seed_table['SD of shuffled gaps'].min():.4f}"` and
+`{python} f"{seed_table['SD of shuffled gaps'].max():.4f}"`, and the interval
+limits varied by no more than `{python} f"${interval_spread:.3f}"`. The
+conclusion does not depend on the random numbers used.
+
+**Comparison with SciPy.** Finally, the functions written for this project were
+compared with the corresponding routines in SciPy, an independent and widely used
+library. The bootstrap interval was compared with `scipy.stats.bootstrap` on all
+cards. The permutation test was compared with `scipy.stats.permutation_test` on a
+small random subsample of 20 cards per group, because the p-value on the full
+data is at the smallest value the procedure can report and would not distinguish
+the two implementations (@tbl-scipy).
 
 ```{python}
 #| label: tbl-scipy
-#| tbl-cap: "Own functions compared with SciPy"
+#| tbl-cap: "Bootstrap interval and permutation test: the project's functions compared with SciPy"
 def mean_diff(x, y, axis=-1):
     return np.mean(x, axis=axis) - np.mean(y, axis=axis)
 
@@ -603,49 +1050,49 @@ sp_perm = sp_stats.permutation_test(
 
 scipy_table = pd.DataFrame(
     {
-        "Own functions": [
-            ci_low, ci_high, own_obs, own_p, own_null.std(),
+        "Quantity": [
+            "Bootstrap interval, lower (all cards)",
+            "Bootstrap interval, upper (all cards)",
+            "Observed gap (20 cards per group)",
+            "Permutation p-value (20 cards per group)",
+            "SD of shuffled gaps (20 cards per group)",
         ],
+        "Project functions": [ci_low, ci_high, own_obs, own_p, own_null.std()],
         "SciPy": [
             sp_boot.confidence_interval.low, sp_boot.confidence_interval.high,
             sp_perm.statistic, sp_perm.pvalue, sp_perm.null_distribution.std(),
         ],
-    },
-    index=[
-        "Bootstrap interval, lower (all cards)",
-        "Bootstrap interval, upper (all cards)",
-        "Observed gap (20 cards per group)",
-        "Permutation p-value (20 cards per group)",
-        "SD of shuffled gaps (20 cards per group)",
-    ],
-).round(4)
+    }
+)
 
 # The report stops with an error if the two implementations disagree materially
 assert abs(ci_low - sp_boot.confidence_interval.low) < 0.005
 assert abs(ci_high - sp_boot.confidence_interval.high) < 0.005
 assert np.isclose(own_obs, sp_perm.statistic)
-scipy_table
+scipy_table.style.hide(axis="index").format(precision=4, subset=["Project functions", "SciPy"])
 ```
 
 The bootstrap interval for the gap is
-(`{python} f"{ci_low:.3f}"`, `{python} f"{ci_high:.3f}"`) with the own function and
+(`{python} f"{ci_low:.3f}"`, `{python} f"{ci_high:.3f}"`) with the project's
+function and
 (`{python} f"{sp_boot.confidence_interval.low:.3f}"`,
 `{python} f"{sp_boot.confidence_interval.high:.3f}"`) with SciPy. On the
 20-versus-20 subsample, the two permutation tests give the same observed gap
 (`{python} f"{own_obs:.3f}"`) and the same spread of shuffled gaps (SD
 `{python} f"{own_null.std():.4f}"`). Their p-values
-(`{python} f"{own_p:.3f}"` and `{python} f"{sp_perm.pvalue:.3f}"`) differ
-slightly because each uses its own random shuffles, which is expected for
-Monte Carlo p-values. In the main analysis the p-value is far from any
-threshold, so this does not affect the conclusion. The own functions therefore
-agree with the established implementation.
+(`{python} f"{own_p:.3f}"` and `{python} f"{sp_perm.pvalue:.3f}"`) differ slightly
+because each uses its own random shuffles, which is expected for Monte Carlo
+p-values. In the main analysis the p-value is far from any threshold, so this does
+not affect the conclusion. The functions therefore agree with the established
+implementation.
 
 ## Comparison Across All Segments
 
 The focus group has been compared with everyone else. @fig-segment-ci places it
 among all `{python} len(cards.groupby(["LIFESTAGE", "PREMIUM_CUSTOMER"]))`
-segments, showing each segment's mean price per pack per card with a 95%
-bootstrap interval.
+segments. Each dot is a segment's mean price per pack across its loyalty cards,
+each bar is a 95% bootstrap interval for that mean, the focus segment is in red,
+and the dashed line is the mean over all cards.
 
 ```{python}
 #| label: fig-segment-ci
@@ -656,7 +1103,10 @@ seg_ci["is_focus"] = (
     (seg_ci["LIFESTAGE"] == "YOUNG SINGLES/COUPLES")
     & (seg_ci["PREMIUM_CUSTOMER"] == "Mainstream")
 )
-seg_ci["label"] = seg_ci["LIFESTAGE"].str.title() + ", " + seg_ci["PREMIUM_CUSTOMER"]
+seg_ci["label"] = (
+    seg_ci["LIFESTAGE"].str.title().str.replace("/", " and ", regex=False)
+    + ", " + seg_ci["PREMIUM_CUSTOMER"]
+)
 
 # The report stops with an error if the focus segment is not the highest
 assert seg_ci.loc[0, "is_focus"]
@@ -683,7 +1133,7 @@ for tick, is_focus in zip(ax.get_yticklabels(), plot_df["is_focus"]):
         tick.set_fontweight("bold")
 ax.set_xlabel("Mean price per pack per loyalty card ($)")
 ax.set_ylabel("")
-ax.set_title("Mainstream Young Singles/Couples pay the most per pack", loc="left")
+ax.set_title("Young Singles and Couples (Mainstream) pay the most per pack", loc="left")
 ax.grid(axis="y", visible=False)
 sns.despine(ax=ax)
 fig.tight_layout(rect=[0, 0.04, 1, 1])
@@ -701,45 +1151,110 @@ plt.show()
 #| label: segment-ci-numbers
 #| include: false
 top, second = seg_ci.loc[0], seg_ci.loc[1]
-separated = top["lower"] > second["upper"]
+others = seg_ci.loc[1:]
+above_all = bool(top["lower"] > others["upper"].max())
+separated = bool(top["lower"] > second["upper"])
+top5 = seg_ci.head(5)
+n_main_top5 = int((top5["PREMIUM_CUSTOMER"] == "Mainstream").sum())
+
+# The report stops with an error if the tier sentence below would not be true
+assert n_main_top5 < 5
 ```
 
-Mainstream Young Singles/Couples has the highest mean price per pack of all
-segments, at `{python} f"${top['mean']:.3f}"`. The next highest is
-`{python} second['label']`, at `{python} f"${second['mean']:.3f}"`. The two
-intervals `{python} "do not overlap" if separated else "overlap"`
-(@fig-segment-ci).
+The focus segment has the highest mean price per pack of all segments, at
+`{python} f"${top['mean']:.3f}"`. The other `{python} len(others)` segments range
+from `{python} f"${others['mean'].min():.3f}"` to `{python} f"${others['mean'].max():.3f}"`.
+The next highest is `{python} second['label']`, at `{python} f"${second['mean']:.3f}"`,
+and the focus segment's interval `{python} "lies above the interval of every other segment" if above_all else "does not overlap that of the next highest segment"`
+(@fig-segment-ci). Among the five segments with the highest mean,
+`{python} n_main_top5` are in the Mainstream tier, so the tier label alone does
+not predict which groups pay more per pack.
+
 
 
 # Discussion
 
-The comparison supports a clear answer to the question. Mainstream Young
-Singles/Couples pay more per pack than all other customers: the gap is
-`{python} f"${observed:.3f}"` per pack, about `{python} f"{pct_gap:.1f}"`% above
-the other customers. Chance alone does not explain it. None of the shuffled
-gaps came close to the observed one, and the bootstrap interval, from
-`{python} f"${ci_low:.3f}"` to `{python} f"${ci_high:.3f}"`, lies well above
-zero. The segment also has the highest mean price per pack among all
-`{python} len(seg_ci)` segments, and its interval
-`{python} "does not overlap" if separated else "overlaps"` that of the next
-highest segment (@fig-segment-ci).
+## Main Finding
 
-The size of the gap deserves as much attention as its significance. With
-`{python} f"{len(group_a):,}"` and `{python} f"{len(group_b):,}"` cards in the
-two groups, even a small difference would be detected, so a very small p-value
-is expected and does not by itself make the gap important. A gap of about
-`{python} f"{100 * ci_low / group_b.mean():.0f}"` to
-`{python} f"{100 * ci_high / group_b.mean():.0f}"` percent is real but modest.
-Together with the segment's large share of sales (@fig-segments), it is
-nevertheless of practical interest: this is a large group of customers that
-tends to choose higher-priced packs.
+The comparison supports a clear answer to the question. Mainstream Young Singles
+and Couples pay more per pack than all other customers: the gap is $0.284 per
+pack, about 7.4% above the other customers. Chance alone does not explain it.
+None of the shuffled gaps came close to the observed one, and the bootstrap
+interval, from $0.266 to $0.301, lies well above zero. The segment also has the
+highest mean price per pack among all 21 segments, and its interval does not
+overlap that of the next highest segment (@fig-segment-ci).
+
+## Size of the Gap
+
+The size of the gap deserves as much attention as its significance. With 7,917
+and 63,370 cards in the two groups, even a small difference would be detected, so
+a very small p-value is expected and does not by itself make the gap important. A
+gap of about 7 percent is real but modest. Together with the segment's large share
+of sales (@fig-segments), it is nevertheless of practical interest: this is a
+large group of customers that pays more per pack.
+
+## What the Analysis Cannot Explain
 
 The analysis shows that the difference exists, not why it exists. A higher price
-per pack can come from buying larger packs, from choosing more expensive
-brands, or from paying more for the same product. These explanations have
-different implications for pricing and promotion, and the present data do not
-separate them. A natural next step would be to compare prices within the same
-pack size and brand.
+per pack can come from buying larger packs, from choosing more expensive brands,
+or from paying more for the same product. These explanations have different
+implications for pricing and promotion, and the present data do not separate them.
+
+# Recommendations
+
+The findings suggest the following for the retail chain. They rest on the
+difference in price per pack shown here and are worded as actions to test, since
+the analysis does not establish why the difference exists.
+
+**Treat Mainstream Young Singles and Couples as a high-value group.** They pay the
+most per pack of any segment, and their interval lies above that of every other
+segment. Because they are also a large group of customers, they merit attention
+in range planning and marketing.
+
+**Test before changing prices or promotions.** The data cannot say whether this
+group buys larger packs, more expensive brands or pays more for the same product.
+A short trial, such as a promotion aimed at the group on selected brands and pack
+sizes, would show what actually changes their spending before any wider commitment.
+
+**Do not use the premium tier label as a shortcut.** Mainstream customers in other
+life stages do not rank at the top, so targeting by tier alone would miss the
+point. Decisions should be based on life stage and tier together.
+
+**Run the follow-up analysis first.** Comparing prices within the same pack size
+and brand is a low-cost step, described under Future Directions, that would show
+whether this group's higher spending reflects what it chooses to buy or what it
+pays.
+
+# Future Directions
+
+Several extensions would build on this analysis and address the question the
+Discussion leaves open, which is why the difference exists.
+
+**Compare prices within the same product.** The most direct next step is to hold
+pack size and brand fixed and compare price per pack between the two groups. If
+the gap largely disappears, the difference comes from what these customers choose
+to buy. If it remains, they pay more for the same product. The cleaned data
+already contain pack size and brand, so this requires no new data.
+
+**Adjust for several factors at once.** A regression of price per pack on group
+membership, pack size and brand would estimate the gap after accounting for those
+differences in a single model, with an interval that can be compared with the
+unadjusted one reported here.
+
+**Use a different unit of analysis.** This analysis gives each loyalty card one
+mean price per pack, so a card that bought a few packs counts as much as a card
+that bought many. Repeating the comparison at the level of individual purchases,
+or weighting each card by the number of packs it bought, would show whether the
+conclusion depends on that choice.
+
+**Examine change over time.** The data cover one year. Comparing the gap by month
+or by season would show whether it is steady or concentrated in particular
+periods.
+
+**Look beyond the focus group.** The segment comparison shows that the gap
+between segments is not explained by customer tier alone. The same permutation
+and bootstrap approach could be applied to other segments, with an adjustment for
+the number of comparisons made.
 
 # Limitations
 
@@ -750,10 +1265,10 @@ pack size and brand.
   segment buys rather than what it pays for the same product.
 - **Modest effect.** The gap is about `{python} f"{pct_gap:.0f}"`% of the price paid by other
   customers. Statistical clarity should not be read as a large business effect.
-- **Segment definitions.** The life stage and tier labels come from the
-  retailer, and the data give no documentation of how customers are assigned.
-  The tier label in particular is a retailer classification and not a measured
-  quantity.
+- **Segment definitions.** Life stage and tier are labels assigned by the
+  retailer. The rules used to assign them, and the age ranges behind each life
+  stage, are not published with the data, so the meanings given in this report
+  describe how the labels are normally understood.
 - **Cleaning choices.** The removal of salsa and of purchases above 10 packs in
   one record are judgement calls. Cleaning also removed
   `{python} f"{n_cards_raw - n_cards:,}"` loyalty cards that bought only those
