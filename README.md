@@ -6,9 +6,11 @@ A GitHub repository for Samuel Anoff Addo, STA 556 final project.
 
 ## Question
 
-Do customers in the **Mainstream Young Singles/Couples** segment pay a higher
-average price per pack of chips than all other customers, and is the difference
-larger than chance?
+## Question
+
+Do customers in the **Mainstream** tier of the **Young Singles and Couples** life stage
+pay a higher average price per pack of chips than all other customers, and is the
+difference larger than chance?
 
 ## Data source
 
