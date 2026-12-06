@@ -69,7 +69,7 @@ n_stores = df_cust["STORE_NBR"].nunique()
 from scipy import stats as sp_stats
 
 cards = card_level_summary(df_cust)
-assert cards["LYLTY_CARD_NBR"].is_unique      # one row per card
+assert cards["LYLTY_CARD_NBR"].is_unique      
 
 in_focus = (
     (cards["LIFESTAGE"] == "YOUNG SINGLES/COUPLES")
@@ -86,7 +86,7 @@ assert len(group_a) + len(group_b) == len(cards) == n_cards
 
 observed, p_value, null = permutation_test(
     group_a, group_b, n_perm=N_PERM, rng=np.random.default_rng(SEED),
-    alternative="greater",                                       
+    alternative="greater",
 )
 boot_diffs = bootstrap_two_sample(
     group_a, group_b, n_boot=N_BOOT, rng=np.random.default_rng(SEED)
@@ -103,6 +103,35 @@ assert np.isclose(p_value, (1 + n_extreme) / (N_PERM + 1))
 assert ci_low < observed < ci_high
 
 n_segments = cards.groupby(["LIFESTAGE", "PREMIUM_CUSTOMER"]).ngroups
+
+# NEW: wording for the permutation result, built from the computed values
+if n_extreme == 0:
+    perm_text = (
+        f"None of the {N_PERM:,} permutations produced a difference greater than or "
+        f"equal to the observed difference. Applying the plus-one correction gives an "
+        f"estimated Monte Carlo p-value of approximately {p_value:.4f}, which is the "
+        f"smallest attainable p-value with {N_PERM:,} random permutations. This "
+        f"provides strong evidence against the null hypothesis."
+    )
+else:
+    perm_text = (
+        f"{n_extreme:,} of the {N_PERM:,} permutations produced a difference greater "
+        f"than or equal to the observed difference. With the plus-one correction, the "
+        f"estimated Monte Carlo p-value is {p_value:.4f}."
+    )
+p_floor = 1 / (N_PERM + 1)
+
+seg_means = cards.groupby(["LIFESTAGE", "PREMIUM_CUSTOMER"])["price_per_pack"].mean()
+focus_mean = seg_means[("YOUNG SINGLES/COUPLES", "Mainstream")]
+focus_rank = int((seg_means > focus_mean).sum()) + 1
+if focus_rank == 1:
+    focus_rank_text = "has the highest mean price per pack of all"
+else:
+    focus_rank_text = f"ranks number {focus_rank} in mean price per pack among"
+if n_extreme == 0:
+    extreme_text = "None of the shuffled gaps came close to the observed one"
+else:
+    extreme_text = f"{n_extreme:,} of the {N_PERM:,} shuffled gaps reached the observed one" 
 ```
 
 This report asks whether customers in the Young Singles and Couples life stage
@@ -110,15 +139,14 @@ and the Mainstream tier pay more per pack of chips than all other customers of a
 grocery chain. Using one price per loyalty card, the focus group pays an
 average of `{python} f"${group_a.mean():.3f}"` per pack, against
 `{python} f"${group_b.mean():.3f}"` for all other customers, a gap of
-`{python} f"${observed:.3f}"` or about `{python} f"{pct_gap:.1f}"`%. 
-In a one-sided permutation test with  `{python} f"{N_PERM:,}"` shuffles of the segment labels,
-`{python} "none" if n_extreme == 0 else n_extreme` produced a gap as large as the
-observed one (p = `{python} f"{p_value:.4f}"`), and a 95% bootstrap interval for
+`{python} f"${observed:.3f}"` or about `{python} f"{pct_gap:.1f}"`%.
+In a one-sided permutation test with `{python} f"{N_PERM:,}"` shuffles of the segment labels,
+`{python} "none" if n_extreme == 0 else str(n_extreme)` produced a gap as large as the
+observed one (estimated Monte Carlo p-value approximately `{python} f"{p_value:.4f}"`), and a 95% bootstrap interval for
 the gap runs from `{python} f"${ci_low:.3f}"` to `{python} f"${ci_high:.3f}"`.
-The segment also has the highest mean price per pack of all
-`{python} n_segments` customer segments. The result is an association: the data do
-not show why the segment pays more, because pack size and brand are not
-controlled, and the gap is modest in size.
+The segment also `{python} focus_rank_text` `{python} n_segments` customer segments.
+ The result is an association: the data do not show why the segment pays more,
+because pack size and brand are not controlled, and the gap is modest in size.
 
 # Introduction
 
@@ -312,8 +340,8 @@ assert clog["raw rows"] - clog["exact duplicates removed"] - clog["salsa lines r
     - clog["bulk-purchase lines removed"] == clog["rows kept"]
 ```
 
-Before the analysis, the transaction file was checked for problems that could
-distort the price per pack. Three were found and removed, record by record
+Before the analysis, the transaction file was checked 
+for problems that could affect the analysis.Three were found and removed, record by record
 (@tbl-cleaning). The raw file itself is never changed: the cleaned data are
 saved separately, and the cleaning changes no prices or quantities. Product
 names contained irregular spacing, so repeated spaces were collapsed before the
@@ -357,12 +385,14 @@ each. Both belong to loyalty card `{python} bulk_card`, at store
 `{python} bulk_store`, on `{python} bulk["DATE"].min().strftime("%d %B %Y")`
 and `{python} bulk["DATE"].max().strftime("%d %B %Y")`, and the card has no
 other purchases. In every other record, at most `{python} largest_normal_qty`
-packs were bought at once. These two records look like commercial buying and not
-the shopping of an ordinary customer, and they would pull the averages upward,
-so they were removed. The limit of more than 10 packs in one record is a
-judgement call, but any limit between `{python} largest_normal_qty` and
-`{python} bulk_qty` packs would remove exactly the same two
-records.
+packs were bought at once. The two unusually large purchases were excluded
+because their quantities suggest that they may represent commercial purchasing
+rather than typical household consumption. Since the analysis focuses on
+ordinary retail customers, excluding these transactions helps align the
+analytical dataset with the intended study population. The limit of more than
+10 packs in one record is a judgement call, but any limit between
+`{python} largest_normal_qty` and `{python} bulk_qty` packs would remove exactly
+the same two records.
 
 After these steps, `{python} f"{clog['rows kept']:,}"` records remain, which is
 `{python} f"{100 * clog['rows kept'] / clog['raw rows']:.1f}"`% of the raw file.
@@ -848,15 +878,15 @@ assert abs(null.mean()) < null_sd / 5
 ```
 
 The permutation test builds the gaps that arise when segment labels carry no
-information. Across the `{python} f"{N_PERM:,}"` shuffles, these gaps are centred
-on zero, with a standard deviation of `{python} f"${null_sd:.4f}"`, and 
-the largest shuffled gap was `{python} f"${null_max:.4f}"`. In
-@fig-permutation, the bars show the shuffled gaps and the red line shows the
-observed gap of `{python} f"${observed:.3f}"`, which lies about
-`{python} f"{z_gap:.0f}"` shuffled-gap standard deviations from zero and far
-outside everything chance produced. `{python} extreme_text` produced a gap at
-least as large as the observed one, so the one-sided p-value is
-`{python} p_text`. Chance alone does not explain the gap.
+information. Across the `{python} f"{N_PERM:,}"` shuffles, these gaps are centred on
+zero, with a standard deviation of `{python} f"${null_sd:.4f}"`, and the largest
+shuffled gap was `{python} f"${null_max:.4f}"`. In @fig-permutation, the bars show
+the shuffled gaps and the red line shows the observed gap of
+`{python} f"${observed:.3f}"`, which lies about
+`{python} f"{round(observed / null_sd)}"` shuffled-gap standard deviations from
+zero and far outside everything chance produced. The shaded area to the right of
+the red line is the region that the one-sided p-value counts.
+`{python} perm_text`
 
 ```{python}
 #| label: fig-permutation
@@ -1124,9 +1154,6 @@ seg_ci["label"] = (
     + ", " + seg_ci["PREMIUM_CUSTOMER"]
 )
 
-# The report stops with an error if the focus segment is not the highest
-assert seg_ci.loc[0, "is_focus"]
-
 plot_df = seg_ci.iloc[::-1].reset_index(drop=True)   # highest segment at the top
 sns.set_theme(style="whitegrid")
 fig, ax = plt.subplots(figsize=(9, 7.5))
@@ -1149,7 +1176,7 @@ for tick, is_focus in zip(ax.get_yticklabels(), plot_df["is_focus"]):
         tick.set_fontweight("bold")
 ax.set_xlabel("Mean price per pack per loyalty card ($)")
 ax.set_ylabel("")
-ax.set_title("Young Singles and Couples (Mainstream) pay the most per pack", loc="left")
+ax.set_title("Mean price per pack by customer segment", loc="left")
 ax.grid(axis="y", visible=False)
 sns.despine(ax=ax)
 fig.tight_layout(rect=[0, 0.04, 1, 1])
@@ -1169,21 +1196,49 @@ plt.show()
 top, second = seg_ci.loc[0], seg_ci.loc[1]
 others = seg_ci.loc[1:]
 above_all = bool(top["lower"] > others["upper"].max())
+separated = bool(top["lower"] > second["upper"])
+focus_row = seg_ci.loc[seg_ci["is_focus"]].iloc[0]
 top5 = seg_ci.head(5)
 n_main_top5 = int((top5["PREMIUM_CUSTOMER"] == "Mainstream").sum())
 
-# The report stops with an error if the tier sentence below would not be true
-assert n_main_top5 < 5
+if focus_rank == 1:
+    segment_text = (
+        f"The focus segment has the highest mean price per pack of all segments, "
+        f"at ${top['mean']:.3f}. The other {len(others)} segments range from "
+        f"${others['mean'].min():.3f} to ${others['mean'].max():.3f}. The next "
+        f"highest is {second['label']}, at ${second['mean']:.3f}, and the focus "
+        f"segment's interval "
+        + ("lies above the interval of every other segment"
+           if above_all else "overlaps the interval of at least one other segment")
+    )
+    segment_claim = (
+        f"The segment also has the highest mean price per pack among all "
+        f"{n_segments} segments, and its interval "
+        + ("does not overlap" if separated else "overlaps")
+        + " that of the next highest segment"
+    )
+else:
+    segment_text = (
+        f"The focus segment's mean price per pack is ${focus_row['mean']:.3f}, "
+        f"which ranks number {focus_rank} of {len(seg_ci)} segments. The highest is "
+        f"{top['label']}, at ${top['mean']:.3f}"
+    )
+    segment_claim = (
+        f"The segment ranks number {focus_rank} in mean price per pack among all "
+        f"{n_segments} segments"
+    )
+
+if n_main_top5 < 5:
+    tier_text = (
+        f"Among the five segments with the highest mean, {n_main_top5} are in the "
+        f"Mainstream tier, so the tier label alone does not predict which groups "
+        f"pay more per pack."
+    )
+else:
+    tier_text = "All five segments with the highest mean are in the Mainstream tier."
 ```
 
-The focus segment has the highest mean price per pack of all segments, at
-`{python} f"${top['mean']:.3f}"`. The other `{python} len(others)` segments range
-from `{python} f"${others['mean'].min():.3f}"` to `{python} f"${others['mean'].max():.3f}"`.
-The next highest is `{python} second['label']`, at `{python} f"${second['mean']:.3f}"`,
-and the focus segment's interval `{python} "lies above the interval of every other segment" if above_all else "does not overlap that of the next highest segment"`
-(@fig-segment-ci). Among the five segments with the highest mean,
-`{python} n_main_top5` are in the Mainstream tier, so the tier label alone does
-not predict which groups pay more per pack.
+`{python} segment_text` (@fig-segment-ci). `{python} tier_text`
 
 
 
@@ -1192,20 +1247,25 @@ not predict which groups pay more per pack.
 ## Main Finding
 
 The comparison supports a clear answer to the question. Mainstream Young Singles
-and Couples pay more per pack than all other customers: the gap is $0.284 per
-pack, about 7.4% above the other customers. Chance alone does not explain it.
-None of the shuffled gaps came close to the observed one, and the bootstrap
-interval, from $0.266 to $0.301, lies well above zero. The segment also has the
-highest mean price per pack among all 21 segments, and its interval does not
-overlap that of the next highest segment (@fig-segment-ci).
+and Couples pay more per pack than all other customers in these data: the gap is
+`{python} f"${observed:.3f}"` per pack, about `{python} f"{pct_gap:.1f}%"` above the
+other customers. `{python} extreme_text` (estimated Monte Carlo p-value
+approximately `{python} f"{p_value:.4f}"`), and the bootstrap interval, from
+`{python} f"${ci_low:.3f}"` to `{python} f"${ci_high:.3f}"`, lies above zero. The
+results provide strong statistical evidence that Mainstream Young Singles and
+Couples pay more per pack of chips, on average, than all other customers. However,
+this finding represents an association rather than a causal relationship, as factors
+such as brand preferences and pack sizes may contribute to the observed difference.
+`{python} segment_claim` (@fig-segment-ci).
 
 ## Size of the Gap
 
-The size of the gap deserves as much attention as its significance. With 7,917
-and 63,370 cards in the two groups, even a small difference would be detected, so
-a very small p-value is expected and does not by itself make the gap important. A
-gap of about 7 percent is real but modest. Together with the segment's large share
-of sales (@fig-segments), it is nevertheless of practical interest: this is a
+The size of the gap deserves as much attention as its significance. With
+`{python} f"{len(group_a):,}"` and `{python} f"{len(group_b):,}"` cards in the two
+groups, even a small difference would be detected, so a very small p-value is
+expected and does not by itself make the gap important. A gap of about
+`{python} f"{pct_gap:.1f}%"` is real but modest. Together with the segment's large
+share of sales (@fig-segments), it is nevertheless of practical interest: this is a
 large group of customers that pays more per pack.
 
 ## What the Analysis Cannot Explain
@@ -1221,19 +1281,17 @@ The findings suggest the following for the retail chain. They rest on the
 difference in price per pack shown here and are worded as actions to test, since
 the analysis does not establish why the difference exists.
 
-**Treat Mainstream Young Singles and Couples as a high-value group.** They pay the
-most per pack of any segment, and their interval lies above that of every other
-segment. Because they are also a large group of customers, they merit attention
-in range planning and marketing.
+**Treat Mainstream Young Singles and Couples as a group that pays more per pack.**
+On average they pay more per pack than all other customers. Because they are also a
+large group of customers, they merit attention in range planning and marketing.
 
 **Test before changing prices or promotions.** The data cannot say whether this
 group buys larger packs, more expensive brands or pays more for the same product.
 A short trial, such as a promotion aimed at the group on selected brands and pack
 sizes, would show what actually changes their spending before any wider commitment.
 
-**Do not use the premium tier label as a shortcut.** Mainstream customers in other
-life stages do not rank at the top, so targeting by tier alone would miss the
-point. Decisions should be based on life stage and tier together.
+**Do not use the premium tier label as a shortcut.** `{python} tier_text` Decisions
+should be based on life stage and tier together.
 
 **Run the follow-up analysis first.** Comparing prices within the same pack size
 and brand is a low-cost step, described under Future Directions, that would show
@@ -1278,8 +1336,8 @@ the number of comparisons made.
 - **Pack size and brand are not controlled.** Price per pack mixes small and
   large packs and cheaper and dearer brands. The gap may reflect what the
   segment buys rather than what it pays for the same product.
-- **Modest effect.** The gap is about `{python} f"{pct_gap:.0f}"`% of the price paid by other
-  customers. Statistical clarity should not be read as a large business effect.
+- **Modest effect.** The gap is about `{python} f"{pct_gap:.1f}%"` of the price paid by
+  other customers. Statistical clarity should not be read as a large business effect.
 - **Segment definitions.** Life stage and tier are labels assigned by the
   retailer. The rules used to assign them, and the age ranges behind each life
   stage, are not published with the data, so the meanings given in this report
@@ -1296,12 +1354,12 @@ the number of comparisons made.
 - **Dependence beyond the card.** Using one value per card removes the
   dependence between records of the same card. Cards that shop at the same store
   may still resemble one another, which the methods do not model.
-- **Many segments, one figure.** The 95% intervals in @fig-segment-ci were
-  computed separately for each of the `{python} len(seg_ci)` segments and are
-  not adjusted for making many comparisons. The main test concerns one
-  segment, the one named in the research question.
-- **Monte Carlo error.** The p-values and intervals come from random shuffling
-  and resampling. They are stable across seeds (@tbl-seeds), and the smallest
-  p-value the procedure can report is
-  `{python} f"{1 / (N_PERM + 1):.4f}"`, so the result is best read as
-  "p at most 0.0001", not as exactly zero.
+- **Many segments, one figure.** The 95% intervals in @fig-segment-ci were computed
+  separately for each of the `{python} n_segments` segments and are not adjusted for
+  making many comparisons. The main test concerns one segment, the one named in the
+  research question.
+- **Monte Carlo error.** The p-values and intervals come from random shuffling and
+  resampling. They are stable across seeds (@tbl-seeds). With `{python} f"{N_PERM:,}"`
+  permutations and the plus-one correction, the smallest attainable p-value is
+  `{python} f"{p_floor:.4f}"`, so the reported value is an estimate and not an exact
+  p-value.
