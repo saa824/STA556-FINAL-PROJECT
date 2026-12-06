@@ -130,11 +130,12 @@ This writes `reports/final_project.pdf`. The HTML version from step 4 contains t
 
 ## Main Findings
 
-Mainstream Young Singles and Couples pay about **$0.284 more per pack** 
-than all other customers (about 7.4% higher). No shuffled gap reached the observed one
-(one-sided permutation p = 0.0001, the smallest value the procedure can report), and the
-95% bootstrap interval for the gap is **$0.266 to $0.301**. This is an
-association only: pack size and brand are not controlled, so the data do not
-show why the gap exists. See the Limitations section of the report.
+Mainstream Young Singles and Couples pay about **$0.284 more per pack** than all other
+customers (about 7.4% higher). None of the 10,000 permutations produced a difference
+at least as large as the observed one, which gives an estimated one-sided Monte Carlo
+p-value of approximately 0.0001, the smallest attainable with 10,000 permutations. The
+95% bootstrap interval for the gap is **$0.266 to $0.301**. This is an association
+only: pack size and brand are not controlled, so the data do not show why the gap
+exists. See the Limitations section of the report.
 
 
