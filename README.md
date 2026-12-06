@@ -108,9 +108,21 @@ The raw data in `data/raw/` is never modified.
 
 6. Optional: render the PDF version
 
-The PDF needs a LaTeX installation. Quarto can install a small one (TinyTeX), which is needed once:
+A rendered PDF is already included at `reports/final_project.pdf` and can be viewed directly without installing additional software.
 
-This writes `reports/final_project.pdf`. The HTML version from step 4 contains the same text, tables and figures.
+To regenerate the PDF, install TinyTeX if LaTeX is not already installed:
+
+```bash
+quarto install tinytex
+```
+
+Then run:
+
+```bash
+quarto render reports/final_project.qmd --to pdf
+```
+
+The HTML and PDF versions contain the same analysis, tables, and figures.
 
 
 ## Method
