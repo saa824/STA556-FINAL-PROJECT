@@ -22,17 +22,25 @@ def permutation_test(
     n_perm: int,
     rng: np.random.Generator,
     statistic: Callable[[np.ndarray, np.ndarray], float] = difference_in_means,
+    alternative: str = "two-sided",                                   
 ) -> tuple[float, float, np.ndarray]:
-    """Two-sided permutation test for two independent groups.
+    """Permutation test for two independent groups.
 
     Pool both groups, randomly reassign the observations to two groups of the
     original sizes, and recompute the statistic. Repeating this builds the
     distribution of the statistic expected if group labels were arbitrary.
 
+    alternative is "two-sided" (the default), "greater" (the alternative is that
+    the statistic for group_a is larger than for group_b) or "less".   
+
     Returns (observed statistic, Monte Carlo p-value, null distribution).
     The p-value uses the (1 + count) / (n_perm + 1) correction, so it is
     never exactly zero.
     """
+    if alternative not in ("two-sided", "greater", "less"):             
+        raise ValueError("alternative must be 'two-sided', 'greater' or 'less'.")  
+    if n_perm <= 0:                                                     
+        raise ValueError("n_perm must be positive.")                    
     _check_groups(group_a, group_b)
     observed = statistic(group_a, group_b)
     combined = np.concatenate([group_a, group_b])
@@ -43,7 +51,13 @@ def permutation_test(
         permuted = rng.permutation(combined)
         null[i] = statistic(permuted[:n_a], permuted[n_a:])
 
-    p_value = (1 + np.sum(np.abs(null) >= abs(observed))) / (n_perm + 1)
+    if alternative == "greater":                                        
+        count = np.sum(null >= observed)                                
+    elif alternative == "less":                                         
+        count = np.sum(null <= observed)                               
+    else:                                                               
+        count = np.sum(np.abs(null) >= abs(observed))                   
+    p_value = (1 + count) / (n_perm + 1)
     return observed, float(p_value), null
 
 

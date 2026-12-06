@@ -6,7 +6,6 @@ A GitHub repository for Samuel Anoff Addo, STA 556 final project.
 
 ## Question
 
-## Question
 
 Do customers in the **Mainstream** tier of the **Young Singles and Couples** life stage
 pay a higher average price per pack of chips than all other customers, and is the
@@ -122,7 +121,7 @@ This writes `reports/final_project.pdf`. The HTML version from step 4 contains t
 
 3. **Statistic:** The difference in mean price per pack, focus group minus comparison group
 
-4. **Permutation test:** Segment labels are shuffled 10,000 times, keeping group sizes fixed, to show the gaps that chance alone produces. The two-sided p-value is the share of shuffled gaps at least as large as the observed one, with 1 added to the numerator and denominator
+4. **Permutation test:** Segment labels are shuffled 10,000 times, keeping group sizes fixed, to show the gaps that chance alone produces. The test is one-sided, because the question asks whether the focus group pays more. The one-sided p-value is the share of shuffled gaps at least as large as the observed one, with 1 added to the numerator and denominator
 
 5. **Bootstrap:** Each group is resampled with replacement 10,000 times, and the middle 95% of the resampled gaps gives a 95% percentile interval for the gap
 
@@ -133,7 +132,7 @@ This writes `reports/final_project.pdf`. The HTML version from step 4 contains t
 
 Mainstream Young Singles and Couples pay about **$0.284 more per pack** 
 than all other customers (about 7.4% higher). No shuffled gap reached the observed one
-(permutation p = 0.0001, the smallest value the procedure can report), and the
+(one-sided permutation p = 0.0001, the smallest value the procedure can report), and the
 95% bootstrap interval for the gap is **$0.266 to $0.301**. This is an
 association only: pack size and brand are not controlled, so the data do not
 show why the gap exists. See the Limitations section of the report.

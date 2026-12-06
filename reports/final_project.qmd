@@ -85,16 +85,17 @@ assert len(group_a) > 0
 assert len(group_a) + len(group_b) == len(cards) == n_cards
 
 observed, p_value, null = permutation_test(
-    group_a, group_b, n_perm=N_PERM, rng=np.random.default_rng(SEED)
+    group_a, group_b, n_perm=N_PERM, rng=np.random.default_rng(SEED),
+    alternative="greater",                                       
 )
 boot_diffs = bootstrap_two_sample(
     group_a, group_b, n_boot=N_BOOT, rng=np.random.default_rng(SEED)
 )
 ci_low, ci_high = percentile_interval(boot_diffs)
 
-n_extreme = int((np.abs(null) >= abs(observed)).sum())
+n_extreme = int((null >= observed).sum())
 null_sd = null.std()
-null_max = np.abs(null).max()
+null_max = null.max()
 
 # The report stops with an error if these results are inconsistent
 assert np.isclose(observed, observed_gap)
@@ -109,8 +110,8 @@ and the Mainstream tier pay more per pack of chips than all other customers of a
 grocery chain. Using one price per loyalty card, the focus group pays an
 average of `{python} f"${group_a.mean():.3f}"` per pack, against
 `{python} f"${group_b.mean():.3f}"` for all other customers, a gap of
-`{python} f"${observed:.3f}"` or about `{python} f"{pct_gap:.1f}"`%. In a
-permutation test with `{python} f"{N_PERM:,}"` shuffles of the segment labels,
+`{python} f"${observed:.3f}"` or about `{python} f"{pct_gap:.1f}"`%. 
+In a one-sided permutation test with  `{python} f"{N_PERM:,}"` shuffles of the segment labels,
 `{python} "none" if n_extreme == 0 else n_extreme` produced a gap as large as the
 observed one (p = `{python} f"{p_value:.4f}"`), and a 95% bootstrap interval for
 the gap runs from `{python} f"${ci_low:.3f}"` to `{python} f"${ci_high:.3f}"`.
@@ -489,61 +490,59 @@ comparison group.
 
 ## Hypotheses and Assumptions
 
-Let $\mu_F$ be the mean price per pack among loyalty cards in the focus group,
-and $\mu_O$ the mean among all other cards. The hypotheses are
+Let $\mu_F$ be the mean price per pack among loyalty cards in the focus group, and
+$\mu_O$ the mean among all other cards. The question asks whether the focus group
+pays more, so the hypotheses are
 
-$$H_0:\ \mu_F = \mu_O \qquad \text{versus} \qquad H_1:\ \mu_F \neq \mu_O .$$
+$$H_0: \mu_F = \mu_O \quad \text{versus} \quad H_1: \mu_F > \mu_O.$$
 
 The null hypothesis is that the focus group and all other cards have the same
 distribution of price per pack, so that the mean price per pack is the same in
-both groups. The alternative hypothesis is that the mean price per pack
-differs. The test is two-sided, so a difference in either direction counts as
-evidence against $H_0$, and the sign of the observed gap shows which group pays
-more. A significance level of 0.05 is used as the reference point. The test
-statistic is the difference in sample means,
+both groups. The alternative hypothesis is that the mean price per pack is higher
+in the focus group. The test is one-sided because the direction comes from the
+research question and not from the data: only a gap in which the focus group pays
+more counts as evidence against $H_0$, while a gap in the other direction would
+not support the claim being tested. A significance level of 0.05 is used as the
+reference point. The test statistic is the difference in sample means,
 
-$$T = \bar{x}_F - \bar{x}_O ,$$
+$$T = \bar{x}_F - \bar{x}_O,$$
 
-where $\bar{x}_F$ and $\bar{x}_O$ are the average price per pack across the cards
-in each group. The permutation test shuffles the group labels, so it tests the
+where $\bar{x}_F$ and $\bar{x}_O$ are the average price per pack across the cards in
+each group. The permutation test shuffles the group labels, so it tests the
 stronger statement that the two groups have the same distribution of price per
-pack, and $T$ measures how far the data depart from it.
-
+pack, and $T$ measures how far the data depart from it in the direction of $H_1$.
 
 The methods rest on the following assumptions:
 
-- **Independence of cards.** Each loyalty card contributes one price per pack,
-  which removes the dependence between records of the same card. Cards are
-  treated as independent of one another.
-- **Exchangeable labels under the null hypothesis.** If segment had no
-  relationship with price, any card could equally have carried either label.
-  This is what allows the labels to be shuffled.
+- **Independence of cards.** Each loyalty card contributes one price per pack, which
+  removes the dependence between records of the same card. Cards are treated as
+  independent of one another.
+- **Exchangeable labels under the null hypothesis.** If segment had no relationship
+  with price, any card could equally have carried either label. This is what allows
+  the labels to be shuffled.
 - **Cards as a sample.** The bootstrap treats the loyalty cards in the data as a
   sample from the wider group of customers that the interval describes.
 
-
 ## Permutation Test
 
-The null hypothesis states that segment membership has no relationship with
-price per pack. If this were true, the segment labels could be reassigned to
-cards at random without changing the distribution of the statistic. The
-procedure was:
+The null hypothesis states that segment membership has no relationship with price
+per pack. If this were true, the segment labels could be reassigned to cards at
+random without changing the distribution of the statistic. The procedure was:
 
 1. Compute the observed difference in means.
-2. Shuffle the group labels at random, keeping both group sizes fixed, and
-   recompute the difference.
-3. Repeat the shuffle `{python} f"{N_PERM:,}"` times. The shuffled differences
-   form the null distribution, which shows the gaps that arise by chance alone.
-4. The two-sided p-value is the share of shuffled differences whose absolute
-   value is at least as large as the observed one. One is added to both the
-   numerator and the denominator, so the p-value is never exactly zero. The
-   smallest value that this procedure can report is therefore
-   `{python} f"{1 / (N_PERM + 1):.4f}"`.
+2. Shuffle the group labels at random, keeping both group sizes fixed, and recompute
+   the difference.
+3. Repeat the shuffle 10,000 times. The shuffled differences form the null
+   distribution, which shows the gaps that arise by chance alone.
+4. The one-sided p-value is the share of shuffled differences that are at least as
+   large as the observed one. One is added to both the numerator and the
+   denominator, so the p-value is never exactly zero. The smallest value that this
+   procedure can report is therefore 0.0001.
 
-With $B$ shuffles, $T_b$ the difference in means after the $b$-th
-shuffle and $T_{\text{obs}}$ the observed difference, the two-sided p-value is
+Let $B$ be the number of shuffles, $T_b$ the difference in means after the $b$-th
+shuffle and $T_{\text{obs}}$ the observed difference. The one-sided p-value is
 
-$$p = \frac{1 + \#\{\, b : |T_b| \ge |T_{\text{obs}}| \,\}}{B + 1} .$$   
+$$p = \frac{1 + \#\{\, b : T_b \ge T_{\text{obs}} \,\}}{B + 1}.$$  
 
 ## Bootstrap Interval
 
@@ -850,25 +849,29 @@ assert abs(null.mean()) < null_sd / 5
 
 The permutation test builds the gaps that arise when segment labels carry no
 information. Across the `{python} f"{N_PERM:,}"` shuffles, these gaps are centred
-on zero, with a standard deviation of `{python} f"${null_sd:.4f}"`, and the
-largest shuffled gap in either direction was `{python} f"${null_max:.4f}"`. In
+on zero, with a standard deviation of `{python} f"${null_sd:.4f}"`, and 
+the largest shuffled gap was `{python} f"${null_max:.4f}"`. In
 @fig-permutation, the bars show the shuffled gaps and the red line shows the
 observed gap of `{python} f"${observed:.3f}"`, which lies about
 `{python} f"{z_gap:.0f}"` shuffled-gap standard deviations from zero and far
 outside everything chance produced. `{python} extreme_text` produced a gap at
-least as large as the observed one, so the two-sided p-value is
+least as large as the observed one, so the one-sided p-value is
 `{python} p_text`. Chance alone does not explain the gap.
 
 ```{python}
 #| label: fig-permutation
-#| fig-cap: "Gaps produced by shuffling segment labels (bars) compared with the observed gap (red line)"
+#| fig-cap: "Gaps produced by shuffling segment labels (bars) compared with the observed gap (red line); the shaded area is the region counted by the one-sided p-value"
 sns.set_theme(style="whitegrid")
 fig, ax = plt.subplots(figsize=(8, 4.5))
 sns.histplot(null, bins=60, color="#3182bd", linewidth=0, ax=ax)
 ax.grid(axis="x", visible=False)
+ax.set_xlim(null.min() - 0.01, observed * 1.35)                          
+ax.axvspan(observed, ax.get_xlim()[1], color="#d7301f", alpha=0.12)      
 ax.axvline(observed, color="#d7301f", linewidth=2)
 ax.text(observed, ax.get_ylim()[1] * 0.85, f"Observed gap: ${observed:.3f} ",
         color="#d7301f", ha="right")
+ax.text(observed, ax.get_ylim()[1] * 0.55, " Right tail:\n p-value region\n (no shuffles)",
+        color="#d7301f", ha="left", fontsize=8)                           
 ax.set_xlabel("Difference in mean price per pack ($) when segment labels are shuffled")
 ax.set_ylabel("Number of shuffles")
 ax.set_title("What chance alone produces vs. the observed gap", loc="left")
@@ -936,32 +939,33 @@ recover a known answer, does the result depend on the random numbers used, and
 does it agree with an independent implementation?
 
 **Simulated data with a known gap.** Two artificial groups of 1,000 values were
-generated, one with mean 0 and one with mean 0.5, so that the true difference
-(first group minus second) is -0.5. If the functions work, they should recover
+generated, one with mean 0.5 and one with mean 0, so that the true difference
+(first group minus second) is +0.5. If the functions work, they should recover
 it.
 
 ```{python}
 #| label: check-simulated
 #| include: false
 rng_sim = np.random.default_rng(SEED)
-fake_a = rng_sim.normal(0, 1, 1000)
-fake_b = rng_sim.normal(0.5, 1, 1000)
+fake_a = rng_sim.normal(0.5, 1, 1000)
+fake_b = rng_sim.normal(0, 1, 1000)
 
 sim_obs, sim_p, _ = permutation_test(
-    fake_a, fake_b, n_perm=2000, rng=np.random.default_rng(SEED)
+    fake_a, fake_b, n_perm=2000, rng=np.random.default_rng(SEED),
+    alternative="greater",
 )
 sim_boot = bootstrap_two_sample(
     fake_a, fake_b, n_boot=2000, rng=np.random.default_rng(SEED)
 )
 sim_lo, sim_hi = percentile_interval(sim_boot)
 
-assert abs(sim_obs - (-0.5)) < 0.1
-assert sim_lo < -0.5 < sim_hi
+assert abs(sim_obs - 0.5) < 0.1
+assert sim_lo < 0.5 < sim_hi
 ```
 
 They did: the estimated gap was `{python} f"{sim_obs:.3f}"`, the 95% bootstrap
 interval ran from `{python} f"{sim_lo:.3f}"` to `{python} f"{sim_hi:.3f}"`, which
-contains the true value, and the p-value was `{python} f"{sim_p:.4f}"`, which is
+contains the true value, and the one-sided p-value was `{python} f"{sim_p:.4f}"`, which is
 the smallest value that 2,000 shuffles can report.
 
 **Different random seeds.** Shuffling and resampling are random, so a different
@@ -971,11 +975,12 @@ were therefore repeated under five seeds, with 2,000 shuffles and resamples each
 
 ```{python}
 #| label: tbl-seeds
-#| tbl-cap: "Permutation test and bootstrap results under five different random seeds"
+#| tbl-cap: "One-sided permutation test and bootstrap results under five different random seeds"
 rows = []
 for seed in [1, 2, 3, 4, 5]:
     _, p, null_s = permutation_test(
-        group_a, group_b, n_perm=2000, rng=np.random.default_rng(seed)
+        group_a, group_b, n_perm=2000, rng=np.random.default_rng(seed),
+        alternative="greater",
     )
     boot_s = bootstrap_two_sample(
         group_a, group_b, n_boot=2000, rng=np.random.default_rng(seed)
@@ -1025,7 +1030,7 @@ the two implementations (@tbl-scipy).
 
 ```{python}
 #| label: tbl-scipy
-#| tbl-cap: "Bootstrap interval and permutation test: the project's functions compared with SciPy"
+#| tbl-cap: "Bootstrap interval and one-sided permutation test: the project's functions compared with SciPy"
 def mean_diff(x, y, axis=-1):
     return np.mean(x, axis=axis) - np.mean(y, axis=axis)
 
@@ -1040,11 +1045,12 @@ sub_a = rng_sub.choice(group_a, size=20, replace=False)
 sub_b = rng_sub.choice(group_b, size=20, replace=False)
 
 own_obs, own_p, own_null = permutation_test(
-    sub_a, sub_b, n_perm=N_PERM, rng=np.random.default_rng(SEED)
+    sub_a, sub_b, n_perm=N_PERM, rng=np.random.default_rng(SEED),
+    alternative="greater",
 )
 sp_perm = sp_stats.permutation_test(
     (sub_a, sub_b), mean_diff, permutation_type="independent",
-    alternative="two-sided", n_resamples=N_PERM, vectorized=True,
+    alternative="greater", n_resamples=N_PERM, vectorized=True,
     random_state=np.random.default_rng(SEED),
 )
 
@@ -1054,7 +1060,7 @@ scipy_table = pd.DataFrame(
             "Bootstrap interval, lower (all cards)",
             "Bootstrap interval, upper (all cards)",
             "Observed gap (20 cards per group)",
-            "Permutation p-value (20 cards per group)",
+            "One-sided permutation p-value (20 cards per group)",
             "SD of shuffled gaps (20 cards per group)",
         ],
         "Project functions": [ci_low, ci_high, own_obs, own_p, own_null.std()],
@@ -1072,19 +1078,29 @@ assert np.isclose(own_obs, sp_perm.statistic)
 scipy_table.style.hide(axis="index").format(precision=4, subset=["Project functions", "SciPy"])
 ```
 
+```{python}
+#| label: scipy-text
+#| include: false
+if round(own_p, 3) == round(sp_perm.pvalue, 3):
+    p_compare_text = f"Their p-values are the same to three decimals ({own_p:.3f})."
+else:
+    p_compare_text = (
+        f"Their p-values ({own_p:.3f} and {sp_perm.pvalue:.3f}) differ slightly "
+        "because each uses its own random shuffles, which is expected for Monte "
+        "Carlo p-values."
+    )
+```
+
 The bootstrap interval for the gap is
 (`{python} f"{ci_low:.3f}"`, `{python} f"{ci_high:.3f}"`) with the project's
 function and
 (`{python} f"{sp_boot.confidence_interval.low:.3f}"`,
 `{python} f"{sp_boot.confidence_interval.high:.3f}"`) with SciPy. On the
-20-versus-20 subsample, the two permutation tests give the same observed gap
-(`{python} f"{own_obs:.3f}"`) and the same spread of shuffled gaps (SD
-`{python} f"{own_null.std():.4f}"`). Their p-values
-(`{python} f"{own_p:.3f}"` and `{python} f"{sp_perm.pvalue:.3f}"`) differ slightly
-because each uses its own random shuffles, which is expected for Monte Carlo
-p-values. In the main analysis the p-value is far from any threshold, so this does
-not affect the conclusion. The functions therefore agree with the established
-implementation.
+20-versus-20 subsample, the two one-sided permutation tests give the same
+observed gap (`{python} f"{own_obs:.3f}"`) and the same spread of shuffled gaps (SD
+`{python} f"{own_null.std():.4f}"`). `{python} p_compare_text` In the main analysis
+the p-value is far from any threshold, so this does not affect the conclusion. The
+functions therefore agree with the established implementation.
 
 ## Comparison Across All Segments
 
@@ -1153,7 +1169,6 @@ plt.show()
 top, second = seg_ci.loc[0], seg_ci.loc[1]
 others = seg_ci.loc[1:]
 above_all = bool(top["lower"] > others["upper"].max())
-separated = bool(top["lower"] > second["upper"])
 top5 = seg_ci.head(5)
 n_main_top5 = int((top5["PREMIUM_CUSTOMER"] == "Mainstream").sum())
 
