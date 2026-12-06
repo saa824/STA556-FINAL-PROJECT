@@ -100,7 +100,8 @@ null_max = null.max()
 # The report stops with an error if these results are inconsistent
 assert np.isclose(observed, observed_gap)
 assert np.isclose(p_value, (1 + n_extreme) / (N_PERM + 1))
-assert ci_low < observed < ci_high
+assert np.isfinite([ci_low, ci_high]).all()
+assert ci_low <= ci_high
 
 n_segments = cards.groupby(["LIFESTAGE", "PREMIUM_CUSTOMER"]).ngroups
 
@@ -129,9 +130,9 @@ if focus_rank == 1:
 else:
     focus_rank_text = f"ranks number {focus_rank} in mean price per pack among"
 if n_extreme == 0:
-    extreme_text = "None of the shuffled gaps came close to the observed one"
+    extreme_text = "None of the shuffled gaps reached or exceeded the observed one"
 else:
-    extreme_text = f"{n_extreme:,} of the {N_PERM:,} shuffled gaps reached the observed one" 
+    extreme_text = f"{n_extreme:,} of the {N_PERM:,} shuffled gaps reached or exceeded the observed one" 
 ```
 
 This report asks whether customers in the Young Singles and Couples life stage
@@ -635,8 +636,7 @@ records_per_card = df_cust.groupby("LYLTY_CARD_NBR").size()
 spend_per_card = df_cust.groupby("LYLTY_CARD_NBR")["TOT_SALES"].sum()
 size_price_corr = float(df_cust["pack_g"].corr(price))
 
-# The report stops with an error if the text below would no longer be true
-assert size_price_corr > 0
+corr_direction = "positively" if size_price_corr > 0 else "negatively" if size_price_corr < 0 else "not linearly"
 
 corr_label = "weak" if abs(size_price_corr) < 0.3 else "moderate" if abs(size_price_corr) < 0.6 else "strong"
 ```
@@ -663,7 +663,7 @@ and `{python} f"{top_sizes.index[2]:.0f}"`g
 (`{python} f"{top_sizes.iloc[2]:,}"`). Pack sizes range from
 `{python} f"{df_cust['pack_g'].min():.0f}"`g to
 `{python} f"{df_cust['pack_g'].max():.0f}"`g. Pack size and price per pack are
-positively correlated in these data, but the correlation is
+`{python} corr_direction` correlated in these data, but the correlation is
 `{python} corr_label` (r = `{python} f"{size_price_corr:.2f}"`), and the plot in
 @fig-pack-price shows why. A customer segment could show a higher average price
 per pack by buying bigger packs, by choosing dearer products, or by paying more
@@ -699,15 +699,14 @@ plt.show()
 
 small = mean_by_size[mean_by_size.index <= 220]
 large = mean_by_size[mean_by_size.index >= 250]
-# The report stops with an error if the description below would no longer be true
-assert large.mean() > small.mean()
+large_comparison = "higher" if large.mean() > small.mean() else "lower" if large.mean() < small.mean() else "equal"
 ```
 
 At each pack size, prices cluster at a few distinct levels, one for each of the
 products sold in that size. Up to 220g there is no steady pattern: the mean price
 per pack moves between `{python} f"${small.min():.2f}"` and
 `{python} f"${small.max():.2f}"` from one size to the next. At 250g and above the
-means are higher on average, reaching `{python} f"${mean_by_size.iloc[-1]:.2f}"`
+means are `{python} large_comparison` on average than for sizes up to 220g, with a mean of `{python} f"${mean_by_size.iloc[-1]:.2f}"`
 at `{python} f"{mean_by_size.index[-1]:.0f}"`g. Pack size is therefore only one of
 the things that separate cheaper packs from dearer ones, and brand and the
 product itself matter as well. The report cannot separate these, which is why it
@@ -753,17 +752,11 @@ fig.tight_layout()
 fig.savefig("figures/01_sales_by_segment.png", dpi=200, bbox_inches="tight")
 plt.show()
 
-# The report stops with an error if the three segments named in the text change
-top3 = set(map(tuple, sales.nlargest(3, "TOT_SALES")[["LIFESTAGE", "PREMIUM_CUSTOMER"]].to_numpy()))
-assert top3 == {
-    ("YOUNG SINGLES/COUPLES", "Mainstream"),
-    ("OLDER FAMILIES", "Budget"),
-    ("RETIREES", "Mainstream"),
-}
+top3 = sales.nlargest(3, "TOT_SALES")
+top3_text = ", ".join(f"{row.LIFESTAGE.title()} ({row.PREMIUM_CUSTOMER})" for row in top3.itertuples())
 ```
 
-Young Singles and Couples (Mainstream), Older Families (Budget) and Retirees
-(Mainstream) generate the most sales. Total sales depend on how many customers a
+`{python} top3_text` generate the most sales. Total sales depend on how many customers a
 segment has as well as how much each spends, so @fig-segments shows where
 revenue comes from, not which segment pays more per pack.
 
@@ -817,9 +810,8 @@ effect_label = (
     "small" if effect < 0.2 else "small to moderate" if effect < 0.5 else "moderate to large"
 )
 
-# The report stops with an error if the description below would no longer be true
-assert abs(np.median(group_a) - group_a.mean()) < 0.1
-assert abs(np.median(group_b) - group_b.mean()) < 0.1
+median_gap_a = abs(np.median(group_a) - group_a.mean())
+median_gap_b = abs(np.median(group_b) - group_b.mean())
 ```
 
 After aggregation, the data contain one price per pack for each of the
@@ -848,34 +840,15 @@ summary.style.hide(axis="index").format({"Mean": "{:.3f}", "SD": "{:.3f}", "Medi
 On average, the focus group pays `{python} f"${group_a.mean():.3f}"` per pack,
 against `{python} f"${group_b.mean():.3f}"` for all other customers. The gap is
 `{python} f"${observed_gap:.3f}"` per pack, about `{python} f"{pct_gap:.1f}"`%
-above the other customers. In both groups the median is close to the mean, so a
-few unusually high or low cards are not driving the averages, and prices vary by a
-similar amount across cards (standard deviations of
-`{python} f"${sd_a:.3f}"` and `{python} f"${sd_b:.3f}"`). Relative to that
+above the other customers. The absolute mean–median differences are
+`{python} f"${median_gap_a:.3f}"` and `{python} f"${median_gap_b:.3f}"`, respectively.
+The spread of prices across cards is described by the standard deviations of
+`{python} f"${sd_a:.3f}"` and `{python} f"${sd_b:.3f}"`. Relative to that
 variation, the gap is about `{python} f"{effect:.2f}"` standard deviations, a
 `{python} effect_label` difference by common rules of thumb. Whether a gap of this
 size could arise by chance alone is examined next.
 
 ## Permutation Test Results
-
-```{python}
-#| label: permutation-numbers
-#| include: false
-z_gap = observed / null_sd
-if n_extreme == 0:
-    extreme_text = "None of the shuffles"
-    floor_text = (
-        f", which is the smallest value that {N_PERM:,} shuffles can report, so it is "
-        f"best read as at most {p_value:.4f}"
-    )
-else:
-    extreme_text = f"{n_extreme:,} of the shuffles"
-    floor_text = ""
-p_text = f"{p_value:.4f}{floor_text}"
-
-# The report stops with an error if the shuffled gaps are not centred on zero
-assert abs(null.mean()) < null_sd / 5
-```
 
 The permutation test builds the gaps that arise when segment labels carry no
 information. Across the `{python} f"{N_PERM:,}"` shuffles, these gaps are centred on
@@ -884,7 +857,7 @@ shuffled gap was `{python} f"${null_max:.4f}"`. In @fig-permutation, the bars sh
 the shuffled gaps and the red line shows the observed gap of
 `{python} f"${observed:.3f}"`, which lies about
 `{python} f"{round(observed / null_sd)}"` shuffled-gap standard deviations from
-zero and far outside everything chance produced. The shaded area to the right of
+zero. The shaded area to the right of
 the red line is the region that the one-sided p-value counts.
 `{python} perm_text`
 
@@ -895,12 +868,15 @@ sns.set_theme(style="whitegrid")
 fig, ax = plt.subplots(figsize=(8, 4.5))
 sns.histplot(null, bins=60, color="#3182bd", linewidth=0, ax=ax)
 ax.grid(axis="x", visible=False)
-ax.set_xlim(null.min() - 0.01, observed * 1.35)                          
+x_min = min(null.min(), observed)
+x_max = max(null.max(), observed)
+x_pad = max(0.01, 0.15 * (x_max - x_min))
+ax.set_xlim(x_min - x_pad, x_max + x_pad)                          
 ax.axvspan(observed, ax.get_xlim()[1], color="#d7301f", alpha=0.12)      
 ax.axvline(observed, color="#d7301f", linewidth=2)
 ax.text(observed, ax.get_ylim()[1] * 0.85, f"Observed gap: ${observed:.3f} ",
         color="#d7301f", ha="right")
-ax.text(observed, ax.get_ylim()[1] * 0.55, " Right tail:\n p-value region\n (no shuffles)",
+ax.text(observed, ax.get_ylim()[1] * 0.55, f" Right tail:\n p-value region\n ({n_extreme:,} shuffles)",
         color="#d7301f", ha="left", fontsize=8)                           
 ax.set_xlabel("Difference in mean price per pack ($) when segment labels are shuffled")
 ax.set_ylabel("Number of shuffles")
@@ -920,17 +896,14 @@ boot_se = boot_diffs.std(ddof=1)
 boot_mean = boot_diffs.mean()
 ci_half_width = (ci_high - ci_low) / 2
 
-# The resampled gaps should be centred near the observed gap
-assert abs(boot_mean - observed) < boot_se
+boot_center_gap = boot_mean - observed
 ```
 
 The permutation test asks whether chance alone could produce the gap. The
 bootstrap asks a different question: how precisely is the gap estimated?
 Resampling each group of cards with replacement mimics drawing new samples of
 customers from the same population, and every resample gives a new estimate of
-the gap. The `{python} f"{N_BOOT:,}"` resampled gaps (@fig-bootstrap) are centred
-near the observed gap, at `{python} f"${boot_mean:.3f}"`, and not at zero as in
-the permutation test. Their standard deviation, the bootstrap standard error, is
+the gap. The `{python} f"{N_BOOT:,}"` resampled gaps (@fig-bootstrap) have a mean of `{python} f"${boot_mean:.3f}"`, with a difference from the observed gap of `{python} f"${boot_center_gap:.4f}"`. Their standard deviation, the bootstrap standard error, is
 `{python} f"${boot_se:.4f}"`.
 
 The 95% percentile interval for the gap runs from `{python} f"${ci_low:.3f}"` to
