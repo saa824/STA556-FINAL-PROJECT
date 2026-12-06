@@ -157,7 +157,7 @@ more per pack may be more willing to buy higher-priced products, and it could
 be treated differently from a group that mainly buys at low prices.
 
 This report examines one segment in detail: **Mainstream Young
-Singles/Couples**. The question is whether customers in this segment pay a
+Singles and Couples**. The question is whether customers in this segment pay a
 higher average price per pack than all other customers, and whether the
 difference is larger than chance.
 
@@ -448,7 +448,7 @@ each card appears only once in the customer file. A left join was used, with the
 transactions on the left, so that every transaction was kept and given the two
 labels of its card. The option `validate="many_to_one"` makes the join stop with
 an error if the customer file ever contained a card twice. As an example, loyalty
-card `{python} ex_card` appears in `{python} ex_n` transaction records. After the
+card `{python} ex_card` appears in `{python} ex_n` transaction record. After the
 join, every one of those records carries the same life stage
 (`{python} ex_stage`) and tier (`{python} ex_tier`), which the customer file
 stores once.
@@ -480,7 +480,7 @@ separate observation would overstate how much evidence the data contain.
 
 ## Comparison
 
-The focus group consists of cards in the Young Singles/Couples life stage with
+The focus group consists of cards in the Young Singles and Couples life stage with
 the Mainstream tier. The comparison group contains all other cards. The test
 statistic is the difference in mean price per pack, focus group minus
 comparison group.
@@ -1200,7 +1200,7 @@ per pack can come from buying larger packs, from choosing more expensive brands,
 or from paying more for the same product. These explanations have different
 implications for pricing and promotion, and the present data do not separate them.
 
-# Recommendations To Retail Chain
+# Recommendations For The Retail Chain
 
 The findings suggest the following for the retail chain. They rest on the
 difference in price per pack shown here and are worded as actions to test, since
