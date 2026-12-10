@@ -149,9 +149,9 @@ The segment also `{python} focus_rank_text` `{python} n_segments` customer segme
  The result is an association: the data do not show why the segment pays more,
 because pack size and brand are not controlled, and the gap is modest in size.
 
-# Introduction
+# 1. Introduction
 
-## Background
+## 1.1 Background
 
 A grocery retail chain sells chips alongside thousands of other products. Chips
 are an everyday purchase, and shelf space for them is limited: every brand and
@@ -179,7 +179,7 @@ its members shop. High sales can come from buying many packs, from paying more
 for each pack, or from both. This report looks at the second: do they pay more
 per pack?
 
-## The Business Question
+## 1.2 The Business Question
 
 Decisions about promotions, pricing and shelf space are easier when it is clear
 which customer groups matter and how they behave. A customer group that pays
@@ -191,7 +191,7 @@ Singles and Couples**. The question is whether customers in this segment pay a
 higher average price per pack than all other customers, and whether the
 difference is larger than chance.
 
-## Approach
+## 1.3 Approach
 
 The data are cleaned and joined, then summarized by customer segment. The
 segment's average price per pack is compared with that of all other customers
@@ -201,9 +201,9 @@ is estimated. Each loyalty card contributes one price, so that customers with
 many purchases do not dominate the result.
 
 
-# Data
+# 2. Data
 
-## Source
+## 2.1 Source
 
 The data come from the Quantium retail analytics simulation and consist of two
 files: a transaction file, where each row is one product bought in one
@@ -220,14 +220,14 @@ store drops out for the same reason, because every record it had was removed.
 The analysis therefore covers `{python} f"{n_cards:,}"` cards and
 `{python} n_stores` stores.
 
-## Unit of Observation
+## 2.2 Unit of Observation
 
 In the cleaned data, each row is one product bought in one transaction. For the
 statistical comparison, the unit is one loyalty card, using the card's total
 sales divided by its total packs. This ensures that a customer with many
 purchases is not counted many times.
 
-## Data Description
+## 2.3 Data Description
 
 ```{python}
 #| label: data-description
@@ -306,7 +306,7 @@ analysis data have `{python} f"{df_cust.shape[0]:,}"` rows and
 `{python} df_cust.shape[1]` columns.
 
 
-## Cleaning
+## 2.4 Cleaning
 
 ```{python}
 #| label: cleaning-numbers
@@ -398,7 +398,7 @@ the same two records.
 After these steps, `{python} f"{clog['rows kept']:,}"` records remain, which is
 `{python} f"{100 * clog['rows kept'] / clog['raw rows']:.1f}"`% of the raw file.
 
-## Missing Data
+## 2.5 Missing Data
 
 ```{python}
 #| label: missing-check
@@ -441,7 +441,7 @@ customers and not between days, so the missing day does not affect it.
 Because every record is complete, no value needed to be filled in or removed,
 and no imputation was used.
 
-## Joining the Files
+## 2.6 Joining the Files
 
 ```{python}
 #| label: join-check
@@ -499,9 +499,9 @@ left to attach a label to. This is intended, because the question concerns chip
 buyers.
 
 
-# Methods
+# 3. Methods
 
-## Outcome and Unit of Analysis
+## 3.1 Outcome and Unit of Analysis
 
 The outcome is the price per pack of chips. For each loyalty card, total sales
 were divided by the total number of packs bought, giving one value per card.
@@ -510,7 +510,7 @@ because records from the same card are not independent of one another: a card
 that buys cheap packs once tends to do so again. Treating each record as a
 separate observation would overstate how much evidence the data contain.
 
-## Comparison
+## 3.2 Comparison
 
 The focus group consists of cards in the Young Singles and Couples life stage with
 the Mainstream tier. The comparison group contains all other cards. The test
@@ -519,7 +519,7 @@ comparison group.
 
 
 
-## Hypotheses and Assumptions
+## 3.3 Hypotheses and Assumptions
 
 Let $\mu_F$ be the mean price per pack among loyalty cards in the focus group, and
 $\mu_O$ the mean among all other cards. The question asks whether the focus group
@@ -554,7 +554,7 @@ The methods rest on the following assumptions:
 - **Cards as a sample.** The bootstrap treats the loyalty cards in the data as a
   sample from the wider group of customers that the interval describes.
 
-## Permutation Test
+## 3.4 Permutation Test
 
 The null hypothesis states that segment membership has no relationship with price
 per pack. If this were true, the segment labels could be reassigned to cards at
@@ -575,7 +575,7 @@ shuffle and $T_{\text{obs}}$ the observed difference. The one-sided p-value is
 
 $$p = \frac{1 + \#\{\, b : T_b \ge T_{\text{obs}} \,\}}{B + 1}.$$  
 
-## Bootstrap Interval
+## 3.5 Bootstrap Interval
 
 To describe the size of the gap, and how precisely it is estimated, a
 percentile bootstrap was used. Each group was resampled with replacement to its
@@ -588,7 +588,7 @@ used to compare all customer segments in the figures below.
 If $T^*_{(q)}$ denotes the $q$-th quantile of the resampled differences, the
 95% interval is $\left[\, T^*_{(0.025)},\ T^*_{(0.975)} \,\right]$. 
 
-## Reproducibility and Checks
+## 3.6 Reproducibility and Checks
 
 All random operations use a generator created from the fixed seed
 `{python} SEED`, so every run of the report gives identical numbers. Three
@@ -598,7 +598,7 @@ that the results do not depend on the seed, and finally compared with the
 corresponding SciPy routines. Their outcomes are reported with the results.
 
 
-# Results
+# 4. Results
 
 ```{python}
 #| label: results-setup
@@ -624,7 +624,7 @@ assert len(group_a) > 0
 assert len(group_a) + len(group_b) == len(cards) == n_cards
 ```
 
-## Exploratory Data Analysis
+## 4.1 Exploratory Data Analysis
 
 ```{python}
 #| label: explore-numbers
@@ -795,7 +795,7 @@ These summaries describe all records together. The next section turns to the
 question itself: it reduces the data to one price per loyalty card and compares
 the focus group with all other customers.
 
-## The Two Groups
+## 4.2 The Two Groups
 
 ```{python}
 #| label: groups-numbers
@@ -848,7 +848,7 @@ variation, the gap is about `{python} f"{effect:.2f}"` standard deviations, a
 `{python} effect_label` difference by common rules of thumb. Whether a gap of this
 size could arise by chance alone is examined next.
 
-## Permutation Test Results
+## 4.3 Permutation Test Results
 
 The permutation test builds the gaps that arise when segment labels carry no
 information. Across the `{python} f"{N_PERM:,}"` shuffles, these gaps are centred on
@@ -887,7 +887,7 @@ fig.savefig("figures/04_permutation.png", dpi=200, bbox_inches="tight")
 plt.show()
 ```
 
-## Bootstrap Results
+## 4.4 Bootstrap Results
 
 ```{python}
 #| label: bootstrap-summary
@@ -935,7 +935,7 @@ fig.savefig("figures/05_bootstrap.png", dpi=200, bbox_inches="tight")
 plt.show()
 ```
 
-## Checks on the Methods
+## 4.5 Checks on the Methods
 
 Three checks were made, each answering a different question: do the functions
 recover a known answer, does the result depend on the random numbers used, and
@@ -1105,7 +1105,7 @@ observed gap (`{python} f"{own_obs:.3f}"`) and the same spread of shuffled gaps 
 the p-value is far from any threshold, so this does not affect the conclusion. The
 functions therefore agree with the established implementation.
 
-## Comparison Across All Segments
+## 4.6 Comparison Across All Segments
 
 The focus group has been compared with everyone else. @fig-segment-ci places it
 among all `{python} len(cards.groupby(["LIFESTAGE", "PREMIUM_CUSTOMER"]))`
@@ -1215,9 +1215,9 @@ else:
 
 
 
-# Discussion
+# 5. Discussion
 
-## Main Finding
+## 5.1 Main Finding
 
 The comparison supports a clear answer to the question. Mainstream Young Singles
 and Couples pay more per pack than all other customers in these data: the gap is
@@ -1231,7 +1231,7 @@ this finding represents an association rather than a causal relationship, as fac
 such as brand preferences and pack sizes may contribute to the observed difference.
 `{python} segment_claim` (@fig-segment-ci).
 
-## Size of the Gap
+## 5.2 Size of the Gap
 
 The size of the gap deserves as much attention as its significance. With
 `{python} f"{len(group_a):,}"` and `{python} f"{len(group_b):,}"` cards in the two
@@ -1241,14 +1241,14 @@ expected and does not by itself make the gap important. A gap of about
 share of sales (@fig-segments), it is nevertheless of practical interest: this is a
 large group of customers that pays more per pack.
 
-## What the Analysis Cannot Explain
+## 5.3 What the Analysis Cannot Explain
 
 The analysis shows that the difference exists, not why it exists. A higher price
 per pack can come from buying larger packs, from choosing more expensive brands,
 or from paying more for the same product. These explanations have different
 implications for pricing and promotion, and the present data do not separate them.
 
-# Recommendations For The Retail Chain
+# 6. Recommendations For The Retail Chain
 
 The findings suggest the following for the retail chain. They rest on the
 difference in price per pack shown here and are worded as actions to test, since
@@ -1271,7 +1271,7 @@ and brand is a low-cost step, described under Future Directions, that would show
 whether this group's higher spending reflects what it chooses to buy or what it
 pays.
 
-# Future Directions
+# 7. Future Directions
 
 Several extensions would build on this analysis and address the question the
 Discussion leaves open, which is why the difference exists.
@@ -1302,7 +1302,7 @@ between segments is not explained by customer tier alone. The same permutation
 and bootstrap approach could be applied to other segments, with an adjustment for
 the number of comparisons made.
 
-# Limitations
+# 8. Limitations
 
 - **Association, not cause.** The results describe how customers in a segment
   behave. They do not show that belonging to the segment causes higher prices.
